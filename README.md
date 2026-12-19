@@ -1,15 +1,25 @@
-# Thistlewood Bank Assistant: a self-correcting RAG agent
+# Indian Banking Guide: a self-correcting RAG agent
 
-A banking help assistant that answers customer questions (KYC, Video KYC, fees, account rules)
-from the bank's own documents, with citations. It is built as a **LangGraph agent** that grades
-what it retrieved, retries the search, checks its answer for unsupported claims, and refuses
+A banking information assistant that answers questions about banking in India (KYC, Video KYC,
+re-KYC, charges, complaints, safety) from general RBI guidance and from documents tagged with a
+particular bank, with citations. It is built as a **LangGraph agent** that grades what it
+retrieved, retries the search, checks its answer for unsupported claims, and refuses
 out-of-scope requests, with PII masking, observability and an evaluation harness around it.
+It is not a bank: it says so when asked, and it answers in English, Hindi and Hinglish, by typing
+or by voice.
+
+**Which bank?** Name a bank in a question and the assistant answers from that bank's documents
+plus the general guidance, and cites them (bank, document, page, date and link). For a bank it has
+no documents for, it says so plainly and gives only the general rules that apply to every bank.
+Documents get a bank tag when they are uploaded in Admin.
 
 **Live demo:** https://thistlewood-assistant-399551187226.us-central1.run.app
-(first load after a quiet period takes 20–40 seconds while the container starts).
+(first load after a quiet period takes 20–40 seconds while the container starts). The Cloud Run
+service and project keep their original name, `thistlewood-assistant`, so existing links and
+commands still work; the app itself is called what `ASSISTANT_NAME` says.
 
-> Thistlewood Bank is fictional. Portfolio demo, not affiliated with any bank or the RBI,
-> and not financial advice.
+> Portfolio demo. The sample documents are general summaries of RBI guidance written for this
+> project, not official documents. Not affiliated with any bank or the RBI, and not financial advice.
 
 | Layer | Technology |
 |---|---|
@@ -145,7 +155,7 @@ To change them, copy `frontend/.env.example` to `frontend/.env` and edit, and se
 | **PII masking**: Aadhaar, PAN, card numbers (Luhn-checked), account and phone numbers, emails, UPI IDs and OTP/PIN/CVV values are replaced with placeholders such as `[AADHAAR]` before the question or history reaches the LLM, the vector search or the logs; the user sees a privacy notice | `backend/app/guardrails/pii.py`, tests in `backend/tests/` |
 | **Scope grader**: refuses account-data requests, financial advice, off-topic and instruction-override attempts with a specific message | `grade` node, `backend/app/rag/graph.py` |
 | **Grounding check**: every factual claim verified against the sources; regenerate once, otherwise refuse | `check_grounding` node |
-| **Other banks**: a question naming another bank (HDFC, SBI, ICICI…) skips the search retry and web search, says plainly that the assistant only speaks for `BANK_NAME`, and still answers the part its own documents cover. A real question about HDFC's minimum balance used to take ~30 s and end in "couldn't verify"; it now takes one pass | `backend/app/rag/other_banks.py`, `BANK_NAME`, `OTHER_BANK_NAMES` |
+| **Bank-aware answers**: a question naming a bank (HDFC, SBI, ICICI…) searches that bank's documents plus the general guidance and cites them, or, when there are no documents for that bank, says so plainly, shares only the general rules, and skips the search retry and web search. A question about HDFC's minimum balance used to take ~30 s and end in "couldn't verify"; it now takes one pass | `backend/app/rag/banks.py`, `backend/app/rag/retrieval.py` (`scope_for`), `EXTRA_BANK_NAMES` |
 | **Web tool limits**: official-site allowlist (enforced by the API and re-checked on each result URL), fallback only, results trimmed and treated as data, answers labelled as from the web | `backend/app/rag/websearch.py` |
 | **Prompt-injection resistance**: chat history kept on the server (clients only send a session id, so they can't forge assistant turns); documents wrapped in a `<documents>` block and treated as data, never instructions | `backend/app/api/sessions.py`, prompts in `graph.py` |
 | **Grounded answers**: answer only from retrieved context, cite sources, say "not found" otherwise; never ask for personal details | `backend/app/rag/graph.py` (prompt) |
@@ -174,9 +184,9 @@ The knowledge base is also an **MCP server** at `/mcp` on the same service. MCP 
 Protocol) is the open standard for connecting AI apps to tools. Claude Desktop, Claude Code or
 another agent can connect to it and get the same checked, cited answers as the chat, through
 three read-only tools:
-- `ask_thistlewood`: the full agent
-- `search_bank_documents`: passages only, no LLM call
-- `list_documents`
+- `ask_banking_guide`: the full agent
+- `search_bank_documents`: passages only, no LLM call (optionally for one bank)
+- `list_documents`: with each document's bank, date and source link
 
 It's off until `MCP_TOKEN` is set, and every request needs that bearer token. It shares the chat's
 PII masking, audit log (`channel: "mcp"`) and daily cap. Setup and four ways to test it, from a
@@ -202,7 +212,7 @@ private **Cloud Storage** bucket that is re-indexed on every start. See
 ## Deployment
 
 The app ships as one container: FastAPI serves the API and the built React app, and indexes
-the Thistlewood sample PDFs at startup. See [docs/deploy-cloud-run.md](docs/deploy-cloud-run.md)
+the sample PDFs at startup. See [docs/deploy-cloud-run.md](docs/deploy-cloud-run.md)
 for a step-by-step Google Cloud Run guide.
 
 **Observability:** every chat request writes one structured JSON log line (outcome, latency per
@@ -216,20 +226,33 @@ providers. See [docs/alerts.md](docs/alerts.md) for what each email means and wh
 [docs/observability.md](docs/observability.md) shows how to query the logs and create
 log-based metrics, a Cloud Monitoring dashboard and an error alert from `ops/monitoring/`.
 
-## Sample documents (Thistlewood Bank)
+## Sample documents
 
-`sample-docs/thistlewood/` contains four short PDFs for a **fictional** bank, Thistlewood Bank:
-account opening and KYC, Video KYC, re-KYC and updating details, and fees and support. The
-Markdown files next to them are the sources; rebuild the PDFs with
+`sample-docs/general/` contains four short PDFs of **general guidance that applies to every bank
+in India**, summarised from the RBI's KYC rules and customer-protection guidelines: KYC and account
+opening, Video KYC, re-KYC and updating details, and charges, complaints and safety. They are
+written for this demo and are not official documents, so each page says to verify on rbi.org.in or
+with your bank. The Markdown files next to them are the sources; rebuild the PDFs with
 `pip install reportlab` and `python scripts/build_sample_pdfs.py`.
+
+Replace or add to them with official documents. When uploading in Admin you can tag a document with
+a **bank** (empty = general guidance), the **source link** and the document's **date**; those appear
+in the citations. To tag the documents that ship in the image, add a `sources.json` next to the PDFs:
+`{"file.pdf": {"bank": "SBI", "source_url": "https://…", "doc_date": "2026-10"}}`.
+
+`eval/legacy-sample-bank/` keeps the original four documents, about a **fictional** bank, and the
+questions the retrieval results below were measured on.
 
 Upload them from the admin page (open the site with `/#admin` at the end; the public chat has no Admin button) to try the chatbot. You can also add the RBI Master Direction
 on KYC (download it from rbi.org.in, and keep `rbi` in the filename so the eval finds it).
 
-> Thistlewood Bank is fictional. This is a portfolio demo, not affiliated with any bank or
-> the Reserve Bank of India, and not financial advice.
-
 ## Results
+
+> **These results were measured on the original fictional-bank documents**, before the sample
+> documents were rewritten as general guidance. They are reproduced with
+> `python eval/run_eval.py --docs eval/legacy-sample-bank/docs --questions eval/legacy-sample-bank/questions.jsonl`.
+> The current set (`eval/questions.jsonl`, 45 answerable and 9 out-of-scope questions) has not been
+> measured yet: run `python eval/run_eval.py --compare` to get its numbers.
 
 Baseline, measured with `python eval/run_eval.py` on the 46-question set (MiniLM embeddings,
 top 4 chunks, 1000-character chunks, vector search):
@@ -293,19 +316,20 @@ $env:SELF_CORRECTION="false"; python eval\run_eval.py --llm; Remove-Item Env:SEL
 
 ## Evaluation
 
-`eval/questions.jsonl` has 40 questions answered by the sample documents (each tagged with the
+`eval/questions.jsonl` has 41 questions answered by the sample documents (each tagged with the
 file and page that holds the answer), 9 questions the bot should refuse (including tricky ones
-such as "What is the home loan interest rate at Thistlewood Bank?"), and 4 optional questions
-that need the RBI document. The Results tables above were measured on the first 37; the three
-`kyc-11b/c/d` questions came from a real user: a parent asking about a 16-year-old got the adult
-document list, because the guide only described minors under 10. The guide now covers minors aged
-10 to 17, and both prompts forbid applying one group's rules to another.
+such as "What is the home loan interest rate at SBI?", a bank topic the documents don't cover),
+and 4 optional questions that need the RBI document. The minors questions (`kyc-09`, `kyc-11` to
+`kyc-13`) came from a real user: a parent asking about a 16-year-old got the adult document list
+because the guide only described minors under 10. The guide now covers minors aged 10 to 17, and
+both prompts forbid applying one group's rules to another. The original fictional-bank set is in
+`eval/legacy-sample-bank/`.
 
 ```powershell
 # from the project root, with the backend virtualenv active
 python eval\run_eval.py          # retrieval metrics + threshold sweep, no API key needed
 python eval\run_eval.py --llm    # also generate answers with Groq and check citations
-python eval\run_eval.py --docs sample-docs\thistlewood path\to\rbi-kyc-master-direction.pdf
+python eval\run_eval.py --docs sample-docs\general path\to\rbi-kyc-master-direction.pdf
 python eval\run_eval.py --compare  # before/after table for the retrieval improvements
 ```
 

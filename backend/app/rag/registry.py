@@ -17,6 +17,10 @@ class DocumentRecord(BaseModel):
     pages: int
     chunks: int
     uploaded_at: str
+    # Empty bank = general guidance that applies to every bank (for example RBI rules).
+    bank: str = ""
+    source_url: str = ""  # where the document was published, shown as a link in citations
+    doc_date: str = ""  # the document's own date or version, e.g. "2026-10"
 
     @staticmethod
     def now() -> str:

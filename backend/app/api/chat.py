@@ -40,6 +40,9 @@ class Source(BaseModel):
     filename: str  # page title for web results
     page: int  # 0 for web results
     url: str | None = None  # link for web results
+    bank: str = ""  # the bank a document belongs to; "" = general guidance for every bank
+    doc_date: str = ""  # the document's own date or version, if known
+    link: str | None = None  # where the document was published, if known
 
 
 class ChatResponse(BaseModel):
@@ -169,7 +172,8 @@ def run_chat(req: ChatRequest, on_step: Callable[[str], None] | None = None,
 
         # Same order and numbering the LLM saw, so citation [n] matches source n in the UI.
         sources = [
-            Source(doc_id=s["doc_id"], filename=s["filename"], page=s["page"], url=s.get("url"))
+            Source(doc_id=s["doc_id"], filename=s["filename"], page=s["page"], url=s.get("url"),
+                   bank=s.get("bank", ""), doc_date=s.get("doc_date", ""), link=s.get("link") or None)
             for s in state.get("sources") or []
         ]
         outcome = state.get("outcome") or ("answered" if sources else "not_found")

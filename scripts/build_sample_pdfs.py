@@ -1,14 +1,16 @@
-"""Build the Thistlewood Bank sample PDFs from the Markdown sources.
+"""Build the sample PDFs from their Markdown sources.
 
 Usage (from the project root):
     pip install reportlab
-    python scripts/build_sample_pdfs.py
+    python scripts/build_sample_pdfs.py                      # sample-docs/general
+    python scripts/build_sample_pdfs.py eval/legacy-sample-bank/docs
 
 Supports the small Markdown subset used in sample-docs/: '# ' and '## ' headings,
 '- ' bullets, '1. ' numbered steps, paragraphs, '---pagebreak---' and '---' (rule).
 """
 
 import re
+import sys
 from pathlib import Path
 
 from reportlab.lib.pagesizes import A4
@@ -17,8 +19,9 @@ from reportlab.lib.units import mm
 from reportlab.platypus import HRFlowable, ListFlowable, ListItem, PageBreak, Paragraph, SimpleDocTemplate, Spacer
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC_DIR = ROOT / "sample-docs" / "thistlewood"
-FOOTER = "Thistlewood Bank is fictional. Portfolio demo, not affiliated with any bank or the RBI."
+SRC_DIR = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "sample-docs" / "general"
+FOOTER = (SRC_DIR / "footer.txt").read_text(encoding="utf-8").strip() if (SRC_DIR / "footer.txt").exists() else (
+    "General summary of RBI guidance for a demonstration. Not official. Verify on rbi.org.in or with your bank.")
 
 styles = getSampleStyleSheet()
 
@@ -74,7 +77,7 @@ def build(md_path: Path) -> Path:
 
     out = md_path.with_suffix(".pdf")
     title = md_path.read_text(encoding="utf-8").splitlines()[0].lstrip("# ").strip()
-    SimpleDocTemplate(str(out), pagesize=A4, title=title, author="Thistlewood Bank (fictional)",
+    SimpleDocTemplate(str(out), pagesize=A4, title=title, author="Indian Banking Guide (demo)",
                       bottomMargin=22 * mm).build(story, onFirstPage=_footer, onLaterPages=_footer)
     return out
 

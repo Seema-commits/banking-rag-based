@@ -9,7 +9,7 @@ With it:
 |---|---|---|
 | **Audit log**: every question (PII-masked), the answer shown, sources, outcome, the agent's decisions, time per step, tokens, model and prompt version, 👍/👎 and comments | **Firestore** collection `interactions` | 90 days (`INTERACTION_RETENTION_DAYS`), then deleted automatically |
 | **Uploaded PDFs** | **Cloud Storage** bucket `<project>-documents` (private) | Until you delete them in Admin |
-| Sample Thistlewood PDFs | Built into the container image | Always |
+| Sample PDFs | Built into the container image | Always |
 | Vector index and keyword index | Container disk | Rebuilt at startup from the PDFs above |
 
 Locally nothing changes: the app keeps using `backend/storage/interactions.db` (SQLite) and the

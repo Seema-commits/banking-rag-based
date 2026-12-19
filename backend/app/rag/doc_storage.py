@@ -27,6 +27,9 @@ class SavedDocument:
     doc_id: str
     filename: str
     uploaded_at: str | None
+    bank: str = ""
+    source_url: str = ""
+    doc_date: str = ""
 
 
 def enabled() -> bool:
@@ -40,9 +43,10 @@ def _bucket():
     return storage.Client().bucket(get_settings().documents_bucket)
 
 
-def save(doc_id: str, path: Path, filename: str) -> None:
+def save(doc_id: str, path: Path, filename: str, bank: str = "", source_url: str = "",
+         doc_date: str = "") -> None:
     blob = _bucket().blob(f"{_PREFIX}{doc_id}.pdf")
-    blob.metadata = {"filename": filename}
+    blob.metadata = {"filename": filename, "bank": bank, "source_url": source_url, "doc_date": doc_date}
     blob.upload_from_filename(str(path), content_type="application/pdf")
 
 
@@ -62,10 +66,14 @@ def list_saved() -> list[SavedDocument]:
         if not name.endswith(".pdf"):
             continue
         created = getattr(blob, "time_created", None)
+        meta = blob.metadata or {}
         saved.append(SavedDocument(
             doc_id=name[:-4],
-            filename=(blob.metadata or {}).get("filename") or name,
+            filename=meta.get("filename") or name,
             uploaded_at=created.isoformat() if created else None,
+            bank=meta.get("bank", ""),
+            source_url=meta.get("source_url", ""),
+            doc_date=meta.get("doc_date", ""),
         ))
     return saved
 

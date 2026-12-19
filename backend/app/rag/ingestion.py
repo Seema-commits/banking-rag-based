@@ -10,6 +10,7 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from app.config import get_settings
 from app.rag import registry
+from app.rag.banks import canonical_bank
 from app.rag.registry import DocumentRecord
 from app.rag import answer_cache
 from app.rag.retrieval import invalidate_keyword_index
@@ -58,8 +59,10 @@ def _chunk_ids(doc_id: str, count: int) -> list[str]:
     return [f"{doc_id}-{i}" for i in range(count)]
 
 
-def ingest_pdf(path: Path, doc_id: str, filename: str, uploaded_at: str | None = None) -> DocumentRecord:
+def ingest_pdf(path: Path, doc_id: str, filename: str, uploaded_at: str | None = None,
+               bank: str = "", source_url: str = "", doc_date: str = "") -> DocumentRecord:
     settings = get_settings()
+    bank = canonical_bank(bank, settings.extra_bank_names)
 
     try:
         pages = PyPDFLoader(str(path)).load()
@@ -90,6 +93,9 @@ def ingest_pdf(path: Path, doc_id: str, filename: str, uploaded_at: str | None =
                 "filename": filename,
                 "page": int(c.metadata.get("page", 0)) + 1,
                 "start_index": int(c.metadata.get("start_index", 0)),
+                "bank": bank,  # "" = general guidance; Chroma needs plain values, never None
+                "source_url": source_url,
+                "doc_date": doc_date,
             },
         )
         for c in raw_chunks
@@ -102,6 +108,9 @@ def ingest_pdf(path: Path, doc_id: str, filename: str, uploaded_at: str | None =
         pages=len(pages),
         chunks=len(chunks),
         uploaded_at=uploaded_at or DocumentRecord.now(),
+        bank=bank,
+        source_url=source_url,
+        doc_date=doc_date,
     )
 
     store = get_vectorstore()

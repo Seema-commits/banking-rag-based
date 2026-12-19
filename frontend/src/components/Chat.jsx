@@ -35,7 +35,7 @@ function Feedback({ message, onRate }) {
 // What the assistant is doing, shown while waiting (agent step names from the server).
 const STEP_LABELS = {
   contextualize: "Understanding your question…",
-  retrieve: "Searching the bank's documents…",
+  retrieve: "Searching the documents…",
   grade: "Checking what I found…",
   rewrite_query: "Trying a different search…",
   web_search: "Searching official websites…",
@@ -81,6 +81,20 @@ function Suggestions({ items, onPick, disabled }) {
         </button>
       ))}
     </div>
+  );
+}
+
+// A document source: file and page, with the bank it belongs to (none = general guidance for every
+// bank), the document's date, and a link to where it was published when the admin gave one.
+function SourceChip({ source: s, n }) {
+  const label = [`[${n}] ${s.filename}, p. ${s.page}`, s.bank, s.doc_date].filter(Boolean).join(" · ");
+  const title = s.bank ? `${s.bank} document` : "General guidance that applies to all banks";
+  return s.link ? (
+    <a className="source" href={s.link} target="_blank" rel="noopener noreferrer" title={`${title}: ${s.link}`}>
+      {label} ↗
+    </a>
+  ) : (
+    <span className="source" title={title}>{label}</span>
   );
 }
 
@@ -180,8 +194,8 @@ export default function Chat() {
       <div className="messages">
         {messages.length === 0 && (
           <div className="empty">
-            <h2>Ask a question about the bank's services</h2>
-            <p>Answers come from the bank's documents, with sources. Try one of these:</p>
+            <h2>Ask a question about banking in India</h2>
+            <p>Answers come from RBI guidance and bank documents, with sources. Name a bank and I'll tell you what I have for it. Try one of these:</p>
             <Suggestions items={starters} onPick={ask} disabled={loading} />
           </div>
         )}
@@ -208,9 +222,7 @@ export default function Chat() {
                         [{j + 1}] 🌐 {s.filename.length > 45 ? `${s.filename.slice(0, 45)}…` : s.filename}
                       </a>
                     ) : (
-                      <span key={`${s.doc_id}-${s.page}`} className="source">
-                        [{j + 1}] {s.filename}, p. {s.page}
-                      </span>
+                      <SourceChip key={`${s.doc_id}-${s.page}`} source={s} n={j + 1} />
                     )
                   )}
                 </div>

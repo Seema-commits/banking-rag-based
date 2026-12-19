@@ -1,3 +1,4 @@
+import json
 import logging
 from contextlib import asynccontextmanager
 
@@ -44,13 +45,28 @@ def restore_saved_documents() -> None:
         dest = settings.upload_dir / f"{doc.doc_id}.pdf"
         try:
             doc_storage.download(doc.doc_id, dest)
-            record = ingest_pdf(dest, doc.doc_id, doc.filename, uploaded_at=doc.uploaded_at)
+            record = ingest_pdf(dest, doc.doc_id, doc.filename, uploaded_at=doc.uploaded_at,
+                                bank=doc.bank, source_url=doc.source_url, doc_date=doc.doc_date)
             restored, chunks = restored + 1, chunks + record.chunks
         except Exception:
             dest.unlink(missing_ok=True)
             logger.exception("Failed to restore %s", doc.filename)
     log_event(logger, "documents_restored", documents=restored, chunks=chunks, saved=len(saved),
               duration_ms=round((time.perf_counter() - start) * 1000))
+
+
+def _seed_tags(folder) -> dict[str, dict[str, str]]:
+    """Optional <folder>/sources.json: {"file.pdf": {"bank": "...", "source_url": "...", "doc_date": "..."}}."""
+    path = folder / "sources.json"
+    if not path.is_file():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        allowed = ("bank", "source_url", "doc_date")
+        return {name: {k: str(v) for k, v in tags.items() if k in allowed} for name, tags in raw.items()}
+    except (ValueError, AttributeError):
+        logger.exception("Could not read %s", path)
+        return {}
 
 
 def seed_documents() -> None:
@@ -68,6 +84,7 @@ def seed_documents() -> None:
         logger.warning("SEED_DOCS_DIR %s has no PDFs", folder)
         return
     present = {d.filename for d in registry.list_documents()}
+    tags = _seed_tags(folder)
     start = time.perf_counter()
     seeded = chunks = 0
     for pdf in pdfs:
@@ -77,7 +94,7 @@ def seed_documents() -> None:
         dest = settings.upload_dir / f"{doc_id}.pdf"
         shutil.copy(pdf, dest)
         try:
-            record = ingest_pdf(dest, doc_id, pdf.name)
+            record = ingest_pdf(dest, doc_id, pdf.name, **tags.get(pdf.name, {}))
             seeded, chunks = seeded + 1, chunks + record.chunks
             logger.info("Seeded %s (%d chunks)", pdf.name, record.chunks)
         except Exception:

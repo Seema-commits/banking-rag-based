@@ -27,7 +27,7 @@ def test_bm25_returns_nothing_for_unknown_terms():
 
 
 def test_strip_repeated_lines_removes_footers_keeps_content():
-    footer = "Thistlewood Bank is fictional. Portfolio demo."
+    footer = "General summary of RBI guidance. Not official."
     pages = [
         Document(page_content=f"Video KYC hours\nCalls run 9 AM to 9 PM\n{footer}\nPage 1"),
         Document(page_content=f"Rejection reasons\nPhotocopies are not accepted\n{footer}\nPage 2"),

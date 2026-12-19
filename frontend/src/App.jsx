@@ -3,10 +3,10 @@ import Chat from "./components/Chat.jsx";
 import Admin from "./components/Admin.jsx";
 
 // Branding comes from frontend/.env (see .env.example); set VITE_DISCLAIMER to "" to hide the notice.
-const TITLE = import.meta.env.VITE_APP_TITLE || "Thistlewood Bank Assistant";
+const TITLE = import.meta.env.VITE_APP_TITLE || "Indian Banking Guide";
 const DISCLAIMER =
   import.meta.env.VITE_DISCLAIMER ??
-  "Portfolio demo. Thistlewood Bank is fictional and not affiliated with any bank or the RBI. Not financial advice. Do not enter personal or account details.";
+  "General information based on RBI guidance and sample documents. Not financial advice, and not affiliated with any bank or the RBI. Rules change, so confirm with your bank. Do not enter personal or account details.";
 document.title = TITLE;
 
 // The admin page lives at <site>/#admin. Visitors to the plain link only see the chat; the admin

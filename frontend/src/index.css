@@ -272,3 +272,8 @@ tr.reviewed td { color: var(--muted); }
   .rec { grid-template-columns: 1fr; }
   .step-row { grid-template-columns: 110px 1fr 48px; }
 }
+
+/* Upload: which bank, where it was published and its date */
+.upload-tags { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 12px; }
+.upload-tags label { display: grid; gap: 4px; font-size: 14px; }
+.upload-tags input { width: 100%; box-sizing: border-box; }

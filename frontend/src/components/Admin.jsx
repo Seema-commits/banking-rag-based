@@ -21,6 +21,9 @@ export default function Admin() {
   const [tab, setTab] = useState("documents"); // documents | monitoring
   const [status, setStatus] = useState(null); // { type: "ok" | "error", text }
   const fileRef = useRef(null);
+  const [bank, setBank] = useState("");
+  const [sourceUrl, setSourceUrl] = useState("");
+  const [docDate, setDocDate] = useState("");
 
   const logout = useCallback(() => {
     try {
@@ -84,12 +87,17 @@ export default function Admin() {
     setBusy(true);
     setStatus({ type: "ok", text: `Uploading and indexing ${files.length} file(s)…` });
     try {
-      const res = await api.uploadDocuments(adminKey, files);
+      const res = await api.uploadDocuments(adminKey, files, { bank, source_url: sourceUrl, doc_date: docDate });
       const parts = [];
       if (res.uploaded.length) parts.push(`Indexed ${res.uploaded.length} file(s).`);
       for (const f of res.failed) parts.push(`${f.filename}: ${f.error}`);
       setStatus({ type: res.failed.length ? "error" : "ok", text: parts.join(" ") });
       fileRef.current.value = "";
+      if (!res.failed.length) {
+        setBank("");
+        setSourceUrl("");
+        setDocDate("");
+      }
       refresh();
     } catch (err) {
       setStatus({ type: "error", text: err.message });
@@ -155,6 +163,21 @@ export default function Admin() {
             {busy ? "Indexing…" : "Upload"}
           </button>
         </form>
+        <div className="upload-tags">
+          <label>
+            Bank <span className="muted">(leave empty for general guidance that applies to all banks)</span>
+            <input id="doc-bank" value={bank} maxLength={80} placeholder="e.g. SBI" onChange={(e) => setBank(e.target.value)} />
+          </label>
+          <label>
+            Source link <span className="muted">(where it was published, shown in citations)</span>
+            <input id="doc-source" type="url" value={sourceUrl} maxLength={500} placeholder="https://…" onChange={(e) => setSourceUrl(e.target.value)} />
+          </label>
+          <label>
+            Document date <span className="muted">(its own date or version)</span>
+            <input id="doc-date" value={docDate} maxLength={40} placeholder="e.g. 2026-10" onChange={(e) => setDocDate(e.target.value)} />
+          </label>
+        </div>
+        <p className="muted small">The bank, link and date apply to every file in this upload. Upload files for different banks separately.</p>
         {status && <p className={`status ${status.type}`}>{status.text}</p>}
       </div>
 
@@ -168,6 +191,8 @@ export default function Admin() {
               <thead>
                 <tr>
                   <th>File</th>
+                  <th>Bank</th>
+                  <th>Date</th>
                   <th>Pages</th>
                   <th>Chunks</th>
                   <th>Uploaded</th>
@@ -177,7 +202,11 @@ export default function Admin() {
               <tbody>
                 {docs.map((d) => (
                   <tr key={d.id}>
-                    <td>{d.filename}</td>
+                    <td>
+                      {d.source_url ? <a href={d.source_url} target="_blank" rel="noopener noreferrer">{d.filename}</a> : d.filename}
+                    </td>
+                    <td>{d.bank || <span className="muted">General</span>}</td>
+                    <td>{d.doc_date || <span className="muted">–</span>}</td>
                     <td>{d.pages}</td>
                     <td>{d.chunks}</td>
                     <td>{new Date(d.uploaded_at).toLocaleString()}</td>

@@ -1,6 +1,6 @@
 # One container: FastAPI serves the API and the built React app.
-# Build:  docker build -t thistlewood-assistant .
-# Run:    docker run -p 8080:8080 -e GROQ_API_KEY=... -e ADMIN_API_KEY=... thistlewood-assistant
+# Build:  docker build -t banking-guide .
+# Run:    docker run -p 8080:8080 -e GROQ_API_KEY=... -e ADMIN_API_KEY=... banking-guide
 
 # ---- 1. Build the React frontend ----
 FROM node:20-alpine AS frontend
@@ -33,7 +33,7 @@ RUN python -c "import os; from sentence_transformers import SentenceTransformer;
  && chown -R app /app/.cache
 
 COPY backend/ backend/
-COPY sample-docs/thistlewood/*.pdf sample-docs/thistlewood/
+COPY sample-docs/general/*.pdf sample-docs/general/
 COPY --from=frontend /app/frontend/dist frontend/dist
 RUN mkdir -p backend/storage && chown -R app backend/storage
 
@@ -47,7 +47,7 @@ ENV HOST=0.0.0.0 \
     RELOAD=false \
     HF_HUB_OFFLINE=1 \
     ANONYMIZED_TELEMETRY=False \
-    SEED_DOCS_DIR=/app/sample-docs/thistlewood
+    SEED_DOCS_DIR=/app/sample-docs/general
 
 EXPOSE 8080
 CMD ["python", "run.py"]

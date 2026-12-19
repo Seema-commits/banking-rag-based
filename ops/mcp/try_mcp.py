@@ -41,7 +41,7 @@ async def main(url: str, question: str) -> None:
             print(f"  - {t.name}: {(t.description or '').splitlines()[0]}")
         show("list_documents", await session.call_tool("list_documents", {}))
         show(f"search_bank_documents: {question}", await session.call_tool("search_bank_documents", {"query": question}))
-        show(f"ask_thistlewood: {question}", await session.call_tool("ask_thistlewood", {"question": question}))
+        show(f"ask_banking_guide: {question}", await session.call_tool("ask_banking_guide", {"question": question}))
 
 
 if __name__ == "__main__":

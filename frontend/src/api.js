@@ -121,9 +121,11 @@ export const api = {
 
   listDocuments: (adminKey) => request("/api/admin/documents", { adminKey }),
 
-  uploadDocuments: (adminKey, files) => {
+  // tags: { bank, source_url, doc_date } apply to every file in this upload (bank empty = general guidance).
+  uploadDocuments: (adminKey, files, tags = {}) => {
     const form = new FormData();
     for (const f of files) form.append("files", f);
+    for (const [k, v] of Object.entries(tags)) if (v) form.append(k, v);
     return request("/api/admin/documents", { method: "POST", body: form, adminKey });
   },
 
