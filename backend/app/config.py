@@ -138,6 +138,13 @@ class Settings(BaseSettings):
     llm_cost_per_million_input_tokens: float = 0.0
     llm_cost_per_million_output_tokens: float = 0.0
 
+    # Voice questions: the chat page's microphone records a short question, Groq Whisper turns it into
+    # text, and the text is asked like a typed question (docs/voice-and-hindi.md). Audio is never stored.
+    voice_enabled: bool = True
+    whisper_model: str = "whisper-large-v3-turbo"
+    voice_max_audio_kb: int = 2048  # about 30 seconds of speech is far below this
+    voice_requests_per_minute_per_ip: int = 6
+
     # MCP server at /mcp, so AI agents (Claude Desktop, Claude Code, ...) can use the knowledge base
     # (docs/mcp.md). Off unless a token is set; clients send it as "Authorization: Bearer <token>".
     mcp_token: str = ""

@@ -27,6 +27,8 @@ commands still work; the app itself is called what `ASSISTANT_NAME` says.
 | LLM | Groq (`openai/gpt-oss-120b` by default, set with `GROQ_MODEL`) |
 | Retrieval | Chroma vector search + BM25 keyword search, fused with reciprocal rank fusion |
 | Tools | Web search (Tavily), limited to official sites, used only when the documents don't answer |
+| Speech | Groq Whisper turns spoken questions into text; the browser reads answers aloud |
+| Languages | English, Hindi and Hinglish: translated for the English search, answered in the user's language |
 | Embeddings | Hugging Face `sentence-transformers/all-MiniLM-L6-v2` (local, open source) |
 | PDF loading / chunking | LangChain `PyPDFLoader`, `RecursiveCharacterTextSplitter`, header/footer stripping |
 | Backend | FastAPI (`backend/`), SQLite for interactions and feedback |
@@ -191,6 +193,15 @@ three read-only tools:
 It's off until `MCP_TOKEN` is set, and every request needs that bearer token. It shares the chat's
 PII masking, audit log (`channel: "mcp"`) and daily cap. Setup and four ways to test it, from a
 Cloud Shell script to Claude Desktop, are in [docs/mcp.md](docs/mcp.md).
+
+## Voice, Hindi and Hinglish
+
+Tap the microphone, ask in English or Hindi, and the answer is shown and read aloud. Speech-to-text
+is Groq Whisper; reading aloud uses the browser's own voices. Hindi (Devanagari) and Hinglish (Hindi
+in English letters) work by typing too: the question is translated to English for searching, the
+fact-check runs on the English answer, and the checked answer is translated back. Recordings are
+never stored, are limited to 30 seconds and 6 a minute per visitor, and what was said is masked for
+personal details like any typed question. Details, settings and limits: [docs/voice-and-hindi.md](docs/voice-and-hindi.md).
 
 ## Feedback and Insights
 

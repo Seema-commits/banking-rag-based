@@ -571,6 +571,7 @@ export default function Monitoring({ adminKey, onUploadRequested }) {
               value={num(s.tokens.total)} hint="Set LLM_COST_PER_MILLION_*_TOKENS to estimate cost" />
             <Tile label="web searches" value={num(s.web_searches)} />
             {s.via_mcp > 0 && <Tile label="via MCP" value={num(s.via_mcp)} hint="Asked by AI agents through /mcp" />}
+            {s.via_voice > 0 && <Tile label="via voice" value={num(s.via_voice)} hint="Asked with the microphone" />}
           </div>
 
           <div className="card">

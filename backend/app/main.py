@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from app import mcp_server
-from app.api import admin, chat
+from app.api import admin, chat, voice
 from app.config import get_settings
 from app.observability import configure_logging, log_event
 from app.rag import doc_storage, registry
@@ -161,6 +161,7 @@ async def cache_headers(request, call_next):
 
 app.include_router(chat.router)
 app.include_router(admin.router)
+app.include_router(voice.router)
 # MCP server for AI agents (docs/mcp.md); answers 404 unless MCP_TOKEN is set.
 app.router.routes.extend(mcp_server.build_routes())
 
