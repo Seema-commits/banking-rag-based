@@ -211,3 +211,13 @@ def test_mark_endpoint(records, monkeypatch):
     assert r.status_code == 200 and r.json() == {"updated": 1}
     m = client.get("/api/admin/monitoring?hours=24&show_hidden=true", headers=headers).json()
     assert next(x for x in m["downvoted"] if x["id"] == records)["reviewed"] is True
+
+
+def test_voice_and_mcp_questions_are_counted_by_channel(records):
+    backend = store.get_backend()
+    now = datetime.now(timezone.utc)
+    for i, channel in enumerate(["voice", "voice", "mcp", "web"]):
+        backend.add({"id": f"c{i}", "created_at": now - timedelta(minutes=2), "session_id": "s", "question": "q",
+                     "answer": "a", "outcome": "answered", "sources": [], "latency_ms": 900, "channel": channel})
+    s = monitoring.monitoring(24)["summary"]
+    assert s["via_voice"] == 2 and s["via_mcp"] == 1

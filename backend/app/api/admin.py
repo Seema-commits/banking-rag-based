@@ -4,7 +4,7 @@ import time
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel, Field
 
@@ -61,8 +61,18 @@ def _save_upload(file: UploadFile, dest: Path, max_bytes: int) -> None:
 # Sync endpoint: FastAPI runs it in a worker thread, so CPU-heavy
 # embedding doesn't block the event loop.
 @router.post("/documents", response_model=UploadResult)
-def upload_documents(files: list[UploadFile] = File(...)) -> UploadResult:
+def upload_documents(
+    files: list[UploadFile] = File(...),
+    bank: str = Form("", max_length=80),
+    source_url: str = Form("", max_length=500),
+    doc_date: str = Form("", max_length=40),
+) -> UploadResult:
+    """Index PDFs. bank (empty = general guidance for all banks), source_url and doc_date apply to
+    every file in this upload and appear in the answers' citations."""
     settings = get_settings()
+    bank, source_url, doc_date = bank.strip(), source_url.strip(), doc_date.strip()
+    if source_url and not source_url.lower().startswith(("http://", "https://")):
+        raise HTTPException(422, "The source link must start with http:// or https://")
     settings.upload_dir.mkdir(parents=True, exist_ok=True)
     max_bytes = settings.max_upload_mb * 1024 * 1024
 
@@ -78,10 +88,10 @@ def upload_documents(files: list[UploadFile] = File(...)) -> UploadResult:
         started = time.perf_counter()
         try:
             _save_upload(file, dest, max_bytes)
-            record = ingest_pdf(dest, doc_id, filename)
+            record = ingest_pdf(dest, doc_id, filename, bank=bank, source_url=source_url, doc_date=doc_date)
             if doc_storage.enabled():
                 try:
-                    doc_storage.save(doc_id, dest, filename)  # keep it across restarts
+                    doc_storage.save(doc_id, dest, filename, record.bank, source_url, doc_date)  # keep across restarts
                 except Exception:
                     delete_document(record)  # don't keep a document that would vanish on restart
                     raise IngestionError("Could not save the file to permanent storage. Please try again.")

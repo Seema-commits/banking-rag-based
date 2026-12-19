@@ -96,7 +96,7 @@ class Settings(BaseSettings):
     # In development the Vite dev server serves the frontend instead.
     static_dir: Path = BASE_DIR.parent / "frontend" / "dist"
     # PDFs indexed automatically at startup when the knowledge base is empty
-    # (the Docker image points this at sample-docs/thistlewood). Empty = off.
+    # (the Docker image points this at sample-docs/general). Empty = off.
     seed_docs_dir: Path | None = None
 
     # Answer cache: repeated questions (without earlier conversation) are answered instantly.
@@ -110,17 +110,18 @@ class Settings(BaseSettings):
 
     # Example questions shown as clickable buttons on the empty chat screen and after a greeting.
     suggested_questions: list[str] = [
-        "What documents do I need to open an account?",
-        "Can I do Video KYC on a Sunday?",
+        "What documents do I need to open a bank account?",
+        "How does Video KYC work?",
         "How often do I need to update my KYC?",
-        "What is the minimum balance for a savings account?",
+        "How do I complain if my bank doesn't solve a problem?",
     ]
 
-    # The bank whose documents the assistant answers from. Questions naming another bank (HDFC,
-    # SBI, ...) get a clear "I can only answer about <bank>" reply instead of a slow, failed
-    # attempt; the part of the question its own documents cover is still answered.
-    bank_name: str = "Thistlewood Bank"
-    other_bank_names: list[str] = []  # extra names to recognise, on top of the built-in list
+    # What the assistant calls itself. It is a general banking guide, not a bank. Documents can carry
+    # a bank tag (set when uploading): a question that names a bank is answered from that bank's
+    # documents plus the general ones, with citations. For a bank with no documents the assistant
+    # says so plainly and shares only the general rules.
+    assistant_name: str = "Indian Banking Guide"
+    extra_bank_names: list[str] = []  # bank names to recognise, on top of the built-in list
 
     # Abuse protection for the public chat endpoint (0 disables a limit).
     chat_requests_per_minute_per_ip: int = 10
@@ -136,6 +137,13 @@ class Settings(BaseSettings):
     slow_answer_ms: int = 10_000
     llm_cost_per_million_input_tokens: float = 0.0
     llm_cost_per_million_output_tokens: float = 0.0
+
+    # Voice questions: the chat page's microphone records a short question, Groq Whisper turns it into
+    # text, and the text is asked like a typed question (docs/voice-and-hindi.md). Audio is never stored.
+    voice_enabled: bool = True
+    whisper_model: str = "whisper-large-v3-turbo"
+    voice_max_audio_kb: int = 2048  # about 30 seconds of speech is far below this
+    voice_requests_per_minute_per_ip: int = 6
 
     # MCP server at /mcp, so AI agents (Claude Desktop, Claude Code, ...) can use the knowledge base
     # (docs/mcp.md). Off unless a token is set; clients send it as "Authorization: Bearer <token>".

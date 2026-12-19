@@ -11,6 +11,8 @@ placeholder such as [AADHAAR], so the LLM still understands what kind of detail 
 import re
 from dataclasses import dataclass, field
 
+from app.rag.language import normalize_digits
+
 # Order matters: more specific patterns run first, so a 16-digit card number isn't also
 # reported as an account number, and an email isn't also read as a UPI ID.
 
@@ -58,6 +60,7 @@ def _luhn_ok(digits: str) -> bool:
 
 def mask_pii(text: str) -> MaskResult:
     found: list[str] = []
+    text = normalize_digits(text)  # a number typed as १२३४ must be caught like 1234
 
     def sub(pattern: re.Pattern, label: str, s: str, check=None) -> str:
         def repl(m: re.Match) -> str:

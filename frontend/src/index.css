@@ -272,3 +272,22 @@ tr.reviewed td { color: var(--muted); }
   .rec { grid-template-columns: 1fr; }
   .step-row { grid-template-columns: 110px 1fr 48px; }
 }
+
+/* Upload: which bank, where it was published and its date */
+.upload-tags { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 12px; }
+.upload-tags label { display: grid; gap: 4px; font-size: 14px; }
+.upload-tags input { width: 100%; box-sizing: border-box; }
+
+/* Voice: microphone, recording state, and the options under the composer */
+button.mic { background: var(--surface); color: var(--text); border: 1px solid var(--border); padding: 8px 14px; font-size: 18px; line-height: 1; }
+button.mic.recording { background: var(--danger); color: #fff; border-color: var(--danger); font-size: 15px; animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.75; } }
+@media (prefers-reduced-motion: reduce) { button.mic.recording { animation: none; } }
+.voice-bar { padding: 0 16px 14px; display: grid; gap: 6px; font-size: 13px; }
+.voice-status { margin: 0; min-height: 1.2em; color: var(--muted); }
+.voice-status.error { color: var(--danger); }
+.voice-status.recording, .voice-status.busy { color: var(--text); }
+.voice-options { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; color: var(--muted); }
+.voice-options select { padding: 3px 6px; font-size: 13px; }
+.voice-options input[type="checkbox"] { margin-right: 4px; }
+.icon.listen { margin-right: 6px; }

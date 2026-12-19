@@ -5,12 +5,12 @@ is wrapped once as an MCP **server**, and any MCP **client** can use it: Claude 
 Code, VS Code, other agents.
 
 This app is an MCP server at `/mcp` on the same Cloud Run service. An agent connected to it can
-ask Thistlewood Bank questions and gets the same checked, cited answers as the chat page:
+ask banking questions and gets the same checked, cited answers as the chat page:
 
 | Tool | What it does | LLM calls |
 |---|---|---|
-| `ask_thistlewood(question)` | The full agent: PII masking → cache → hybrid search → relevance check → answer → fact-check. Returns the answer, outcome and numbered sources | Yes, like the chat |
-| `search_bank_documents(query)` | Hybrid search only: the matching passages with document and page | None |
+| `ask_banking_guide(question)` | The full agent: PII masking → cache → hybrid search → relevance check → answer → fact-check. Returns the answer, outcome and numbered sources | Yes, like the chat |
+| `search_bank_documents(query, bank)` | Hybrid search only: the matching passages with document, page, bank and date. Pass a bank to include its own documents | None |
 | `list_documents()` | What the knowledge base contains | None |
 
 All three are **read-only**: nothing can change documents or see account data.
@@ -81,11 +81,11 @@ In the page that opens:
 ### 3. Claude Code
 
 ```bash
-claude mcp add --transport http thistlewood https://<your-service>.run.app/mcp --header "Authorization: Bearer <token>"
+claude mcp add --transport http banking-guide https://<your-service>.run.app/mcp --header "Authorization: Bearer <token>"
 ```
 
-Then ask Claude: *"Using the thistlewood tools, what documents does a 16-year-old need to open an
-account?"* Claude calls `ask_thistlewood` and cites the bank's PDFs.
+Then ask Claude: *"Using the banking-guide tools, what documents does a 16-year-old need to open an
+account?"* Claude calls `ask_banking_guide` and cites the documents.
 
 ### 4. Claude Desktop
 
@@ -95,7 +95,7 @@ restart Claude Desktop:
 ```json
 {
   "mcpServers": {
-    "thistlewood": {
+    "banking-guide": {
       "command": "npx",
       "args": ["mcp-remote", "https://<your-service>.run.app/mcp", "--header", "Authorization:${MCP_AUTH}"],
       "env": { "MCP_AUTH": "Bearer <token>" }
@@ -114,7 +114,7 @@ Claude answering with your bank's citations makes a good portfolio piece.
   `mcp` Python SDK, v2 (`MCPServer`; v1 called it `FastMCP`).
 - **Streamable HTTP in stateless JSON mode:** there's no server-side session, so it survives
   Cloud Run restarts and scaling.
-- **Thread pool:** `ask_thistlewood` runs the agent in a worker thread, so a slow answer doesn't
+- **Thread pool:** `ask_banking_guide` runs the agent in a worker thread, so a slow answer doesn't
   block the chat.
 - **No DNS-rebinding guard:** the SDK's guard protects unauthenticated servers on a laptop. This
   server requires a token and must accept its public host name, so the guard is off.

@@ -1,11 +1,12 @@
-"""Evaluate retrieval (and optionally answers) on the Thistlewood Bank question set.
+"""Evaluate retrieval (and optionally answers) on the general banking-guide question set.
 
 Builds a throwaway index from the sample PDFs, so your real backend/storage is never touched.
 
 Usage (from the project root, with the backend virtualenv active):
     python eval/run_eval.py                       # retrieval + threshold sweep, no API key needed
     python eval/run_eval.py --llm                 # also run the full pipeline (needs GROQ_API_KEY)
-    python eval/run_eval.py --docs sample-docs/thistlewood path/to/RBI-KYC-Master-Direction.pdf
+    python eval/run_eval.py --docs sample-docs/general path/to/RBI-KYC-Master-Direction.pdf
+    python eval/run_eval.py --docs eval/legacy-sample-bank/docs --questions eval/legacy-sample-bank/questions.jsonl   # the original fictional-bank set
     python eval/run_eval.py --compare             # before/after table for the retrieval variants
     SELF_CORRECTION=false python eval/run_eval.py --llm   # answers without the agent checks
 
@@ -55,7 +56,7 @@ COMPARE_CONFIGS = [
 
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--docs", nargs="+", default=[str(ROOT / "sample-docs" / "thistlewood")],
+    p.add_argument("--docs", nargs="+", default=[str(ROOT / "sample-docs" / "general")],
                    help="PDF files or folders to index (name the RBI file with 'rbi' in it)")
     p.add_argument("--questions", default=str(ROOT / "eval" / "questions.jsonl"))
     p.add_argument("--threshold", type=float, help="threshold for --llm and the detail report "

@@ -20,7 +20,7 @@ from app.config import get_settings
 from app.guardrails.pii import mask_pii, privacy_notice
 from app.insights import store
 from app.rag import answer_cache
-from app.rag.graph import (PROMPT_VERSION, WEB_LABEL, LLMNotConfiguredError, active_check_model,
+from app.rag.graph import (PROMPT_VERSION, WEB_LABEL, WEB_LABELS, LLMNotConfiguredError, active_check_model,
                            get_graph, set_token_sink)
 
 logger = logging.getLogger(__name__)
@@ -33,6 +33,10 @@ class ChatRequest(BaseModel):
     # Chat history lives on the server; the client only sends the id it got back last time.
     # (A "history" field from older clients is ignored.)
     session_id: str | None = Field(default=None, max_length=64)
+    # How the question was asked, and (for voice) the language speech-to-text heard. Voice answers are
+    # always in the language that was spoken; typed questions are answered in the language they use.
+    input_mode: Literal["text", "voice"] = "text"
+    language: Literal["en", "hi"] | None = None
 
 
 class Source(BaseModel):
@@ -40,6 +44,9 @@ class Source(BaseModel):
     filename: str  # page title for web results
     page: int  # 0 for web results
     url: str | None = None  # link for web results
+    bank: str = ""  # the bank a document belongs to; "" = general guidance for every bank
+    doc_date: str = ""  # the document's own date or version, if known
+    link: str | None = None  # where the document was published, if known
 
 
 class ChatResponse(BaseModel):
@@ -99,7 +106,7 @@ def _audit_details(metrics: dict, history: list, pii_found: list[str]) -> dict:
         "tokens": {k: metrics.get(k, 0) for k in ("prompt_tokens", "completion_tokens")},
         "timings_ms": {k[:-3]: v for k, v in metrics.items() if k.endswith("_ms") and k != "llm_ms"},
         **{k: metrics[k] for k in ("decision", "grounded", "regenerations", "query_rewrites", "web_searched",
-                                   "web_results", "cached", "small_talk", "rewritten") if k in metrics},
+                                   "web_results", "cached", "small_talk", "rewritten", "lang") if k in metrics},
     }
 
 
@@ -128,7 +135,9 @@ def run_chat(req: ChatRequest, on_step: Callable[[str], None] | None = None,
     while it is being written (before the grounding check; the returned answer is final)."""
     settings = get_settings()
     metrics = obs.start_request()
-    obs.record(channel=channel)  # "web" (the chat page) or "mcp" (an AI agent through /mcp)
+    if channel == "web" and req.input_mode == "voice":
+        channel = "voice"
+    obs.record(channel=channel)  # "web" (typed in the chat page), "voice" (spoken) or "mcp" (an AI agent)
     started = time.perf_counter()
     outcome = "error"
 
@@ -140,7 +149,7 @@ def run_chat(req: ChatRequest, on_step: Callable[[str], None] | None = None,
         try:
             token = set_token_sink(on_token)
             try:
-                state = _run_graph({"question": question.text, "history": history}, on_step)
+                state = _run_graph({"question": question.text, "history": history, "lang_hint": req.language}, on_step)
             finally:
                 token.var.reset(token)
         except LLMNotConfiguredError as exc:
@@ -169,7 +178,8 @@ def run_chat(req: ChatRequest, on_step: Callable[[str], None] | None = None,
 
         # Same order and numbering the LLM saw, so citation [n] matches source n in the UI.
         sources = [
-            Source(doc_id=s["doc_id"], filename=s["filename"], page=s["page"], url=s.get("url"))
+            Source(doc_id=s["doc_id"], filename=s["filename"], page=s["page"], url=s.get("url"),
+                   bank=s.get("bank", ""), doc_date=s.get("doc_date", ""), link=s.get("link") or None)
             for s in state.get("sources") or []
         ]
         outcome = state.get("outcome") or ("answered" if sources else "not_found")
@@ -178,11 +188,13 @@ def run_chat(req: ChatRequest, on_step: Callable[[str], None] | None = None,
         cache_question = state.get("standalone_question") or question.text
         cacheable = outcome in _CACHEABLE
         if cacheable and not cached:
-            answer_cache.put(cache_question, {k: state.get(k) for k in ("answer", "sources", "outcome", "suggestions")})
+            entry = {k: state.get(k) for k in ("answer", "sources", "outcome", "suggestions")}
+            entry["answer"] = state.get("answer_en") or state.get("answer")  # cache the English answer
+            answer_cache.put(cache_question, entry)
         # Some models emit their own citation style, e.g. "【1†L1-L5】"; normalise it to "[1]".
         answer = re.sub(r"【\s*(\d+)[^】]*】", r"[\1]", state["answer"])
         if outcome == "answered_web":
-            answer = WEB_LABEL + answer
+            answer = WEB_LABELS.get(state.get("lang") or "en", WEB_LABEL) + answer
         sessions.append_turns(session_id, question.text, answer, settings.max_history_messages)
 
         message_id = None

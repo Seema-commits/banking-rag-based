@@ -2,6 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api } from "../api.js";
+import { plainText, speak, speechSupported, stopSpeaking } from "../speech.js";
+import { recordingSupported, useRecorder } from "../useRecorder.js";
+
+const newId = () => globalThis.crypto?.randomUUID?.() ?? String(Date.now() + Math.random());
+const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+const READ_ALOUD_KEY = "ibg.readAloud";
 
 // Raw HTML is never rendered (safer), so turn stray <br> tags from the LLM into plain separators.
 const cleanAnswer = (text) => text.replace(/<br\s*\/?>/gi, " ");
@@ -34,8 +40,10 @@ function Feedback({ message, onRate }) {
 
 // What the assistant is doing, shown while waiting (agent step names from the server).
 const STEP_LABELS = {
+  translate: "Understanding your question…",
+  localize: "Preparing the answer in your language…",
   contextualize: "Understanding your question…",
-  retrieve: "Searching the bank's documents…",
+  retrieve: "Searching the documents…",
   grade: "Checking what I found…",
   rewrite_query: "Trying a different search…",
   web_search: "Searching official websites…",
@@ -51,6 +59,8 @@ const TIMING_LABELS = {
   web_search: "web search",
   generate: "answer",
   grounding: "verify",
+  translate_in: "translate question",
+  translate_out: "translate answer",
 };
 
 const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
@@ -84,6 +94,20 @@ function Suggestions({ items, onPick, disabled }) {
   );
 }
 
+// A document source: file and page, with the bank it belongs to (none = general guidance for every
+// bank), the document's date, and a link to where it was published when the admin gave one.
+function SourceChip({ source: s, n }) {
+  const label = [`[${n}] ${s.filename}, p. ${s.page}`, s.bank, s.doc_date].filter(Boolean).join(" · ");
+  const title = s.bank ? `${s.bank} document` : "General guidance that applies to all banks";
+  return s.link ? (
+    <a className="source" href={s.link} target="_blank" rel="noopener noreferrer" title={`${title}: ${s.link}`}>
+      {label} ↗
+    </a>
+  ) : (
+    <span className="source" title={title}>{label}</span>
+  );
+}
+
 export default function Chat() {
   // Each message: { role, content, sources?, notice?, outcome?, messageId?, rating?, error? }
   const [messages, setMessages] = useState([]);
@@ -92,12 +116,85 @@ export default function Chat() {
   const [step, setStep] = useState(null); // current agent step while waiting
   const [draft, setDraft] = useState(""); // answer text streaming in, before it is checked
   const sessionId = useRef(null); // conversation id; the server keeps the history
+  const [canRecord] = useState(recordingSupported); // the microphone needs HTTPS and a recent browser
+  const canSpeak = speechSupported();
+  const [voiceLang, setVoiceLang] = useState("auto"); // "auto", "en" or "hi": the language spoken
+  const [voiceStatus, setVoiceStatus] = useState(null); // { type: "busy" | "error" | "info", text }
+  const [speakingId, setSpeakingId] = useState(null); // the answer being read aloud
+  const [readAloud, setReadAloud] = useState(() => {
+    try {
+      return localStorage.getItem(READ_ALOUD_KEY) !== "off";
+    } catch {
+      return true;
+    }
+  });
+  const recorder = useRecorder({
+    maxSeconds: 30,
+    onDone: handleRecording,
+    onError: (text) => setVoiceStatus({ type: "error", text }),
+  });
   const [starters, setStarters] = useState([]); // example questions for the empty screen
   const bottomRef = useRef(null);
 
   function newChat() {
+    stopSpeaking();
+    setSpeakingId(null);
     sessionId.current = null;
     setMessages([]);
+  }
+
+  useEffect(() => () => stopSpeaking(), []);
+
+  function startVoice() {
+    stopSpeaking();
+    setSpeakingId(null);
+    setVoiceStatus(null);
+    recorder.start();
+  }
+
+  async function handleRecording(blob) {
+    if (blob.size < 1000) {
+      setVoiceStatus({ type: "error", text: "That was too short. Tap the microphone and ask your question." });
+      return;
+    }
+    setVoiceStatus({ type: "busy", text: "Turning your speech into text…" });
+    try {
+      const heard = await api.transcribe(blob, voiceLang);
+      setVoiceStatus(null);
+      await ask(heard.text, { voice: true, language: heard.language });
+    } catch (err) {
+      setVoiceStatus({ type: "error", text: err.message });
+    }
+  }
+
+  async function listenTo(id, markdown) {
+    if (speakingId === id) {
+      stopSpeaking();
+      setSpeakingId(null);
+      return;
+    }
+    setSpeakingId(id);
+    const result = await speak(plainText(markdown));
+    setSpeakingId((current) => (current === id ? null : current));
+    if (result === "no-voice") {
+      setVoiceStatus({
+        type: "info",
+        text: "This device has no voice for that language, so the answer is shown as text only.",
+      });
+    }
+  }
+
+  function toggleReadAloud(on) {
+    setReadAloud(on);
+    if (!on) {
+      stopSpeaking();
+      setSpeakingId(null);
+    }
+    try {
+      localStorage.setItem(READ_ALOUD_KEY, on ? "on" : "off");
+    } catch {
+      /* the choice just isn't remembered */
+    }
   }
 
   async function rate(message, rating) {
@@ -123,9 +220,12 @@ export default function Chat() {
     ask(input);
   }
 
-  async function ask(text) {
+  async function ask(text, opts = {}) {
     const question = text.trim();
     if (!question || loading) return;
+    stopSpeaking();
+    setSpeakingId(null);
+    const msgId = newId();
 
     setMessages((prev) => [...prev, { role: "user", content: question }]);
     setInput("");
@@ -139,13 +239,15 @@ export default function Chat() {
           setStep(name);
           if (name === "generate") setDraft(""); // a new (or rewritten) answer starts
         },
-        (text) => setDraft((d) => d + text)
+        (text) => setDraft((d) => d + text),
+        { voice: opts.voice, language: opts.language }
       );
       const elapsedMs = performance.now() - started;
       sessionId.current = res.session_id;
       setMessages((prev) => [
         ...prev,
         {
+          id: msgId,
           role: "assistant",
           content: res.answer,
           sources: res.sources,
@@ -159,6 +261,7 @@ export default function Chat() {
           messageId: res.message_id,
         },
       ]);
+      if (opts.voice && readAloud) listenTo(msgId, res.answer); // a spoken question gets a spoken answer
     } catch (err) {
       setMessages((prev) => [
         ...prev,
@@ -180,8 +283,8 @@ export default function Chat() {
       <div className="messages">
         {messages.length === 0 && (
           <div className="empty">
-            <h2>Ask a question about the bank's services</h2>
-            <p>Answers come from the bank's documents, with sources. Try one of these:</p>
+            <h2>Ask a question about banking in India</h2>
+            <p>Answers come from RBI guidance and bank documents, with sources. Name a bank and I'll tell you what I have for it.{canRecord && " You can also tap the microphone and ask in English or Hindi."} Try one of these:</p>
             <Suggestions items={starters} onPick={ask} disabled={loading} />
           </div>
         )}
@@ -197,6 +300,13 @@ export default function Chat() {
               )}
               <Suggestions items={m.suggestions} onPick={ask} disabled={loading} />
               {m.notice && <p className="notice">{m.notice}</p>}
+              {m.role === "assistant" && !m.error && canSpeak && (
+                <button type="button" className="icon listen" title={speakingId === m.id ? "Stop reading" : "Read aloud"}
+                  aria-label={speakingId === m.id ? "Stop reading" : "Read this answer aloud"}
+                  onClick={() => listenTo(m.id, m.content)}>
+                  {speakingId === m.id ? "⏹" : "🔊"}
+                </button>
+              )}
               {m.role === "assistant" && !m.error && <Feedback message={m} onRate={rate} />}
               {m.role === "assistant" && !m.error && <ResponseTime message={m} />}
               {m.sources?.length > 0 && (
@@ -208,9 +318,7 @@ export default function Chat() {
                         [{j + 1}] 🌐 {s.filename.length > 45 ? `${s.filename.slice(0, 45)}…` : s.filename}
                       </a>
                     ) : (
-                      <span key={`${s.doc_id}-${s.page}`} className="source">
-                        [{j + 1}] {s.filename}, p. {s.page}
-                      </span>
+                      <SourceChip key={`${s.doc_id}-${s.page}`} source={s} n={j + 1} />
                     )
                   )}
                 </div>
@@ -245,14 +353,59 @@ export default function Chat() {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={onKeyDown}
-          placeholder="Ask a question… (Enter to send, Shift+Enter for a new line)"
+          placeholder={recorder.recording ? "Listening…" : "Ask a question… (Enter to send, Shift+Enter for a new line)"}
           rows={2}
           maxLength={2000}
+          disabled={recorder.recording}
         />
-        <button type="submit" disabled={loading || !input.trim()}>
+        {canRecord &&
+          (recorder.recording ? (
+            <>
+              <button type="button" className="mic recording" onClick={recorder.stop} aria-label="Stop and send your question">
+                ⏹ Stop
+              </button>
+              <button type="button" className="link" onClick={recorder.cancel}>
+                Cancel
+              </button>
+            </>
+          ) : (
+            <button type="button" className="mic" onClick={startVoice} disabled={loading || voiceStatus?.type === "busy"}
+              aria-label="Ask by voice" title="Ask by voice (English or Hindi)">
+              🎤
+            </button>
+          ))}
+        <button type="submit" disabled={loading || recorder.recording || !input.trim()}>
           Send
         </button>
       </form>
+      {(canRecord || voiceStatus) && (
+        <div className="voice-bar">
+          <p className={`voice-status ${voiceStatus?.type || ""}`} role="status" aria-live="polite">
+            {recorder.recording
+              ? `● Listening… ${clock(recorder.seconds)} (tap Stop when you finish)`
+              : voiceStatus?.text || ""}
+          </p>
+          {canRecord && (
+            <div className="voice-options">
+              <label>
+                Spoken language{" "}
+                <select id="voice-language" value={voiceLang} onChange={(e) => setVoiceLang(e.target.value)} disabled={recorder.recording}>
+                  <option value="auto">Auto</option>
+                  <option value="en">English</option>
+                  <option value="hi">हिन्दी</option>
+                </select>
+              </label>
+              {canSpeak && (
+                <label>
+                  <input id="read-aloud" type="checkbox" checked={readAloud} onChange={(e) => toggleReadAloud(e.target.checked)} /> Read
+                  answers aloud to voice questions
+                </label>
+              )}
+              <span className="muted small">Voice is turned into text by Groq. Recordings aren't stored.</span>
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }

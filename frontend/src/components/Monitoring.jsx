@@ -25,13 +25,13 @@ const LATENCY_SERIES = [
 const OUTCOME_LABELS = {
   answered: "Answered", answered_web: "Answered from web", small_talk: "Small talk",
   not_found: "Not in documents", unverified: "Couldn't verify", needs_account_access: "Needs account access",
-  financial_advice: "Advice request", off_topic: "Off topic", unsafe: "Unsafe", other_bank: "Other bank",
+  financial_advice: "Advice request", off_topic: "Off topic", unsafe: "Unsafe", other_bank: "Bank not covered",
   llm_auth_error: "Groq key rejected", llm_rate_limited: "Groq rate limit", llm_not_configured: "Groq key missing",
   error: "Error",
 };
 const STEP_NAMES = {
   rewrite: "Follow-up rewrite", retrieval: "Document search", grade: "Relevance check",
-  query_rewrite: "Search retry", web_search: "Web search", generate: "Writing the answer", grounding: "Fact-check",
+  query_rewrite: "Search retry", web_search: "Web search", generate: "Writing the answer", grounding: "Fact-check", translate_in: "Question translation", translate_out: "Answer translation",
 };
 const SEVERITY = {
   critical: { icon: "⛔", label: "Critical" },
@@ -571,6 +571,7 @@ export default function Monitoring({ adminKey, onUploadRequested }) {
               value={num(s.tokens.total)} hint="Set LLM_COST_PER_MILLION_*_TOKENS to estimate cost" />
             <Tile label="web searches" value={num(s.web_searches)} />
             {s.via_mcp > 0 && <Tile label="via MCP" value={num(s.via_mcp)} hint="Asked by AI agents through /mcp" />}
+            {s.via_voice > 0 && <Tile label="via voice" value={num(s.via_voice)} hint="Asked with the microphone" />}
           </div>
 
           <div className="card">

@@ -34,10 +34,11 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-def _fake_search(query):
+def _fake_search(query, scope=None):
     if "home loan" in query.lower():
         return [], 0.0
-    doc = Document(page_content=CHUNK, metadata={"doc_id": "d1", "filename": "video-kyc-guide.pdf", "page": 2})
+    doc = Document(page_content=CHUNK, metadata={"doc_id": "d1", "filename": "video-kyc-guide.pdf", "page": 2,
+                                                       "bank": "", "doc_date": "2026-10", "source_url": "https://example.org/v"})
     return [types.SimpleNamespace(doc=doc, vector_score=0.71)], 0.71
 
 
@@ -67,10 +68,12 @@ def server(tmp_path_factory):
 
     mp.setattr(graph, "search", _fake_search)
     mp.setattr(mcp_server, "search", _fake_search)
+    mp.setattr(mcp_server, "scope_for", lambda asked: None)
     mp.setattr(graph, "complete_json", fake_json)
     mp.setattr(graph, "complete", fake_complete)
     mp.setattr(registry, "list_documents", lambda: [
-        DocumentRecord(id="d1", filename="video-kyc-guide.pdf", pages=3, chunks=6, uploaded_at="2026-11-17T10:00:00+00:00")])
+        DocumentRecord(id="d1", filename="video-kyc-guide.pdf", pages=3, chunks=6, uploaded_at="2026-11-17T10:00:00+00:00",
+                       doc_date="2026-10", source_url="https://example.org/v")])
 
     @contextlib.asynccontextmanager
     async def mcp_only(_app):  # the real lifespan also loads the embedding model; only MCP is needed here
@@ -114,17 +117,18 @@ def _data(result):
 
 def test_lists_three_read_only_tools(server):
     tools = _call(server.url, lambda s: s.list_tools()).tools
-    assert {t.name for t in tools} == {"ask_thistlewood", "search_bank_documents", "list_documents"}
+    assert {t.name for t in tools} == {"ask_banking_guide", "search_bank_documents", "list_documents"}
     assert all(t.annotations and t.annotations.read_only_hint for t in tools)
-    ask = next(t for t in tools if t.name == "ask_thistlewood")
+    ask = next(t for t in tools if t.name == "ask_banking_guide")
     assert "question" in ask.input_schema["properties"] and "fact-checked" in ask.description
 
 
 def test_ask_runs_the_agent_and_is_audited_as_mcp(server):
     before = server.calls.llm
-    res = _data(_call(server.url, lambda s: s.call_tool("ask_thistlewood", {"question": "Can I do Video KYC on Sunday?"})))
+    res = _data(_call(server.url, lambda s: s.call_tool("ask_banking_guide", {"question": "Can I do Video KYC on Sunday?"})))
     assert res["outcome"] == "answered" and "Monday to Saturday" in res["answer"]
-    assert res["sources"] == [{"citation": 1, "document": "video-kyc-guide.pdf", "page": 2, "url": None}]
+    assert res["sources"] == [{"citation": 1, "document": "video-kyc-guide.pdf", "page": 2,
+                              "url": "https://example.org/v", "bank": None, "date": "2026-10"}]
     assert server.calls.llm - before == 3  # grade, answer, fact-check: the same agent as the chat
     record = store.recent(limit=1)[0]
     assert record["channel"] == "mcp" and record["question"] == "Can I do Video KYC on Sunday?"
@@ -132,7 +136,7 @@ def test_ask_runs_the_agent_and_is_audited_as_mcp(server):
 
 def test_ask_masks_personal_details(server):
     res = _data(_call(server.url, lambda s: s.call_tool(
-        "ask_thistlewood", {"question": "My PAN is ABCDE1234F, can I do Video KYC?"})))
+        "ask_banking_guide", {"question": "My PAN is ABCDE1234F, can I do Video KYC?"})))
     assert "privacy_notice" in res
     assert "ABCDE1234F" not in store.recent(limit=1)[0]["question"]
 
@@ -140,7 +144,8 @@ def test_ask_masks_personal_details(server):
 def test_search_returns_passages_without_an_llm_call(server):
     before = server.calls.llm
     res = _data(_call(server.url, lambda s: s.call_tool("search_bank_documents", {"query": "video kyc timings"})))
-    assert res["passages"][0] == {"document": "video-kyc-guide.pdf", "page": 2, "relevance": 0.71, "text": CHUNK}
+    assert res["passages"][0] == {"document": "video-kyc-guide.pdf", "page": 2, "bank": None, "date": "2026-10",
+                                  "link": "https://example.org/v", "relevance": 0.71, "text": CHUNK}
     assert server.calls.llm == before
     empty = _data(_call(server.url, lambda s: s.call_tool("search_bank_documents", {"query": "home loan rate"})))
     assert empty["passages"] == []
@@ -148,7 +153,8 @@ def test_search_returns_passages_without_an_llm_call(server):
 
 def test_list_documents(server):
     res = _data(_call(server.url, lambda s: s.call_tool("list_documents", {})))
-    assert res["documents"] == [{"document": "video-kyc-guide.pdf", "pages": 3, "added": "2026-11-17T10:00:00+00:00"}]
+    assert res["documents"] == [{"document": "video-kyc-guide.pdf", "pages": 3, "bank": None, "date": "2026-10",
+                                 "link": "https://example.org/v", "added": "2026-11-17T10:00:00+00:00"}]
 
 
 def test_requires_the_token(server):

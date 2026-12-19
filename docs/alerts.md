@@ -17,7 +17,7 @@ python3 ops/alerts/setup_alerts.py --email you@example.com
 ```
 
 It creates an email channel, six log-based metrics and six alert policies (all named
-`[Thistlewood] …`), and checks your budget. Running it again is safe: existing items are
+`[Thistlewood] …`; the prefix keeps its original name so re-running the script doesn't create duplicates), and checks your budget. Running it again is safe: existing items are
 skipped. Add `--dry-run` to see the plan first.
 
 You can see and edit everything in the console: **Monitoring → Alerting** (policies and

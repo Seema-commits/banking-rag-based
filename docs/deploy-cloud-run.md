@@ -1,12 +1,12 @@
 # Deploying to Google Cloud Run
 
-This guide puts the Thistlewood Bank Assistant on a public URL using Google Cloud Run.
+This guide puts the Indian Banking Guide on a public URL using Google Cloud Run. (The examples keep the original service and project name, `thistlewood-assistant`; use any name you like.)
 Everything runs in **Cloud Shell**, a terminal in your browser, so nothing needs to be
 installed on your computer. Plan about 30–45 minutes the first time; most of it is waiting
 for the first build.
 
 **What gets deployed:** one container in which FastAPI serves both the API and the React app.
-At startup it indexes the four Thistlewood PDFs from `sample-docs/thistlewood/`.
+At startup it indexes the four sample PDFs from `sample-docs/general/`.
 
 **Cost:** Cloud Run has a monthly free allowance (in `us-central1`) that a portfolio demo
 stays well inside. The container image is stored in Artifact Registry, which may cost a few
@@ -141,7 +141,7 @@ What the options mean:
    container starts and indexes the documents. After that it's fast.
 2. **Chat:** ask "Can I do video KYC on a Sunday?" and check the answer cites the Video KYC
    guide. Ask "What's the weather?" and check it says it couldn't find anything.
-3. **Admin:** sign in with the admin password from step 5. The four Thistlewood PDFs should
+3. **Admin:** sign in with the admin password from step 5. The four sample PDFs should
    be listed.
 
 ## Updating after code changes
@@ -208,7 +208,7 @@ To turn it off: `--update-env-vars WEB_SEARCH_ENABLED=false`.
 ## Good to know
 
 - **Uploads are temporary.** Cloud Run's disk is wiped when the instance restarts or scales
-  to zero. The Thistlewood PDFs are re-indexed automatically; documents uploaded from the
+  to zero. The sample PDFs are re-indexed automatically; documents uploaded from the
   Admin tab disappear. That's fine for a demo. Persistent storage would need a database or
   Cloud Storage.
 - **Limits:** each visitor can send 10 messages a minute, and the whole demo answers up to

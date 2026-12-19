@@ -37,11 +37,17 @@ export const api = {
 
   // Same as chat(), but calls onStep(stepName) as each agent step starts and onToken(text) while
   // the answer is being written (a draft; the resolved result holds the final, checked answer).
-  chatStream: async (question, sessionId, onStep, onToken) => {
+  // options: { voice: true, language: "en" | "hi" } for a spoken question (language is what was heard).
+  chatStream: async (question, sessionId, onStep, onToken, options = {}) => {
     const res = await fetch(`${BASE}/api/chat/stream`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question, session_id: sessionId }),
+      body: JSON.stringify({
+        question,
+        session_id: sessionId,
+        input_mode: options.voice ? "voice" : "text",
+        language: options.language || null,
+      }),
     });
     if (!res.ok || !res.body) {
       let message = `Request failed (${res.status})`;
@@ -72,6 +78,14 @@ export const api = {
       }
     }
     throw new Error("The connection closed before the answer arrived. Please try again.");
+  },
+
+  // Turns a recording into text: { text, language: "en" | "hi" }. language "auto" lets the server detect it.
+  transcribe: (blob, language = "auto") => {
+    const form = new FormData();
+    form.append("audio", blob, "question");
+    if (language !== "auto") form.append("language", language);
+    return request("/api/voice/transcribe", { method: "POST", body: form });
   },
 
   feedback: (messageId, rating, comment) =>
@@ -121,9 +135,11 @@ export const api = {
 
   listDocuments: (adminKey) => request("/api/admin/documents", { adminKey }),
 
-  uploadDocuments: (adminKey, files) => {
+  // tags: { bank, source_url, doc_date } apply to every file in this upload (bank empty = general guidance).
+  uploadDocuments: (adminKey, files, tags = {}) => {
     const form = new FormData();
     for (const f of files) form.append("files", f);
+    for (const [k, v] of Object.entries(tags)) if (v) form.append(k, v);
     return request("/api/admin/documents", { method: "POST", body: form, adminKey });
   },
 

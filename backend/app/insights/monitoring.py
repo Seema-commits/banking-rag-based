@@ -22,7 +22,7 @@ ERRORS_PREFIX = "llm_"
 STEP_LABELS = {
     "rewrite": "Follow-up rewrite", "retrieval": "Document search", "grade": "Relevance check",
     "query_rewrite": "Search retry", "web_search": "Web search", "generate": "Writing the answer",
-    "grounding": "Fact-check",
+    "grounding": "Fact-check", "translate_in": "Question translation", "translate_out": "Answer translation",
 }
 
 ERROR_FIXES = {
@@ -246,6 +246,7 @@ def monitoring(hours: int = 24, show_hidden: bool = False) -> dict:
         "cache_hit_rate": round(sum(bool(r.get("cached")) for r in records) / total, 3) if total else None,
         "web_searches": sum(bool(r.get("web_searched")) for r in records),
         "via_mcp": sum(r.get("channel") == "mcp" for r in records),
+        "via_voice": sum(r.get("channel") == "voice" for r in records),
         "feedback": feedback,
         "tokens": {"prompt": prompt, "completion": completion, "total": prompt + completion},
         "estimated_cost_usd": _cost(prompt, completion),
