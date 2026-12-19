@@ -22,7 +22,7 @@ ERRORS_PREFIX = "llm_"
 STEP_LABELS = {
     "rewrite": "Follow-up rewrite", "retrieval": "Document search", "grade": "Relevance check",
     "query_rewrite": "Search retry", "web_search": "Web search", "generate": "Writing the answer",
-    "grounding": "Fact-check",
+    "grounding": "Fact-check", "translate_in": "Question translation", "translate_out": "Answer translation",
 }
 
 ERROR_FIXES = {

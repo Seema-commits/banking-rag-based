@@ -31,7 +31,7 @@ const OUTCOME_LABELS = {
 };
 const STEP_NAMES = {
   rewrite: "Follow-up rewrite", retrieval: "Document search", grade: "Relevance check",
-  query_rewrite: "Search retry", web_search: "Web search", generate: "Writing the answer", grounding: "Fact-check",
+  query_rewrite: "Search retry", web_search: "Web search", generate: "Writing the answer", grounding: "Fact-check", translate_in: "Question translation", translate_out: "Answer translation",
 };
 const SEVERITY = {
   critical: { icon: "⛔", label: "Critical" },

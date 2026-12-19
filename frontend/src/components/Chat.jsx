@@ -34,6 +34,8 @@ function Feedback({ message, onRate }) {
 
 // What the assistant is doing, shown while waiting (agent step names from the server).
 const STEP_LABELS = {
+  translate: "Understanding your question…",
+  localize: "Preparing the answer in your language…",
   contextualize: "Understanding your question…",
   retrieve: "Searching the documents…",
   grade: "Checking what I found…",
@@ -51,6 +53,8 @@ const TIMING_LABELS = {
   web_search: "web search",
   generate: "answer",
   grounding: "verify",
+  translate_in: "translate question",
+  translate_out: "translate answer",
 };
 
 const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;

@@ -1,6 +1,8 @@
 """LangGraph pipeline: a self-correcting RAG agent.
 
-    (greetings, thanks, "what can you do?" -> small_talk -> END, no search or LLM call)
+    (greetings, thanks, "who are you?", "what can you do?" -> small_talk -> END, no search or LLM call)
+    (translate: a Hindi or Hinglish question is translated to English first; localize, the last step
+     of every path, translates the checked English answer back. English questions skip both)
     (contextualize -> check_cache: a repeated question is answered from the cache -> END)
     (a question naming another bank skips the query rewrite and web search: the agent answers the
      part its own bank's documents cover, or says plainly it can only speak for its own bank)
@@ -38,6 +40,7 @@ from app import observability as obs
 from app.config import get_settings
 from app.rag import answer_cache
 from app.rag.banks import find_banks, join_names
+from app.rag.language import LANGUAGE_NAMES, detect_language
 from app.rag.retrieval import banks_with_documents, scope_for, search
 from app.rag.smalltalk import WITH_SUGGESTIONS, small_talk_reply
 from app.rag.websearch import web_search, web_search_available
@@ -64,7 +67,11 @@ class SourceGroup(TypedDict):
 
 
 class RAGState(TypedDict, total=False):
-    question: str
+    question: str  # in English from the translate step on (the user's own words are question_original)
+    question_original: str
+    lang: str  # "en", "hi" (Hindi) or "hinglish" (Hindi in English letters)
+    lang_hint: str | None  # "hi" or "en" when speech-to-text reported the spoken language
+    answer_en: str  # the checked English answer, before it was translated for the user
     history: list[ChatTurn]
     standalone_question: str  # question rewritten to stand alone (follow-ups resolved)
     search_query: str
@@ -228,7 +235,22 @@ def _history_messages(history: list[ChatTurn]) -> list[dict]:
 CONTEXTUALIZE_PROMPT = (
     "Given the chat history and the latest user question, rewrite the question so it "
     "can be understood without the chat history (resolve pronouns and references). "
-    "Do NOT answer it. Return only the rewritten question."
+    "Do NOT answer it. Write the question in English. Return only the rewritten question."
+)
+
+TRANSLATE_QUESTION_PROMPT = (
+    "Translate the customer's banking question into clear, natural English. It may be in Hindi "
+    "(Devanagari) or in Hinglish (Hindi written in English letters). Keep bank names, numbers and "
+    "abbreviations such as KYC, PAN, OVD, UPI and RBI unchanged, and keep placeholders such as "
+    "[AADHAAR] or [PAN] exactly as they are. Return only the translation, nothing else."
+)
+
+TRANSLATE_ANSWER_PROMPT = (
+    "Translate the banking answer below from English into {language}. Keep every citation marker "
+    "such as [1] or [2], all numbers, rupee amounts, URLs, bank names and abbreviations such as KYC, "
+    "PAN, OVD, UPI and RBI unchanged, and keep the Markdown formatting (bullets, bold, tables). Use "
+    "simple, everyday words a bank customer would understand. Do not add or remove information. "
+    "Return only the translation."
 )
 
 ANSWER_PROMPT = """You are a banking information assistant for customers in India. Answer questions \
@@ -330,9 +352,15 @@ _NOT_FOUND = re.compile(
     r"included|available) in the (?:documents|pages|sources)", re.IGNORECASE)
 
 WEB_LABEL = (
-    "🌐 *Found on official websites, not in the bank's own documents. "
+    "🌐 *Found on official websites, not in the documents I have. "
     "Please check the linked page.*\n\n"
 )
+WEB_LABELS = {
+    "en": WEB_LABEL,
+    "hi": "🌐 *यह जानकारी आधिकारिक वेबसाइटों से मिली है, मेरे पास मौजूद दस्तावेज़ों से नहीं। कृपया लिंक किया गया पेज देखें।*\n\n",
+    "hinglish": "🌐 *Yeh jaankari official websites se mili hai, mere paas maujood documents se nahi. "
+                "Kripya link kiya hua page dekhein.*\n\n",
+}
 
 NO_CONTEXT_ANSWER = (
     "I couldn't find anything relevant in the uploaded documents. "
@@ -370,7 +398,7 @@ _DECISIONS = {"answer", "not_in_documents", "needs_account_access", "financial_a
 # it's clear which prompt wording produced it; changes whenever any prompt changes.
 PROMPT_VERSION = hashlib.sha256("\x00".join([
     CONTEXTUALIZE_PROMPT, ANSWER_PROMPT, GRADE_PROMPT, SEARCH_REWRITE_PROMPT, GROUNDING_PROMPT,
-    REGENERATE_NOTE, WEB_NOTE, BANK_NOTE_COVERED, BANK_NOTE_MISSING, NO_CONTEXT_ANSWER, *REFUSALS.values(),
+    REGENERATE_NOTE, WEB_NOTE, TRANSLATE_QUESTION_PROMPT, TRANSLATE_ANSWER_PROMPT, BANK_NOTE_COVERED, BANK_NOTE_MISSING, NO_CONTEXT_ANSWER, *REFUSALS.values(),
 ]).encode()).hexdigest()[:10]
 
 
@@ -397,8 +425,36 @@ def check_model_status() -> dict:
     }
 
 
-def route_start(state: RAGState) -> Literal["small_talk", "contextualize"]:
-    return "small_talk" if small_talk_reply(state["question"]) else "contextualize"
+def route_start(state: RAGState) -> Literal["small_talk", "translate"]:
+    return "small_talk" if small_talk_reply(state["question"]) else "translate"
+
+
+def translate(state: RAGState) -> RAGState:
+    """Hindi and Hinglish questions are translated to English: the search model and the documents are
+    English. English questions pass straight through, with no LLM call."""
+    lang = detect_language(state["question"], state.get("lang_hint"))
+    obs.record(lang=lang)
+    if lang == "en":
+        return {"lang": "en", "question_original": state["question"]}
+    with obs.timed("translate_in"):
+        english = complete(
+            [{"role": "system", "content": TRANSLATE_QUESTION_PROMPT},
+             {"role": "user", "content": state["question"]}], fast=True).strip()
+    return {"lang": lang, "question_original": state["question"], "question": english or state["question"]}
+
+
+def localize(state: RAGState) -> RAGState:
+    """Translate the checked English answer into the user's language. The fact-check has already run
+    on the English answer; English users skip this step."""
+    lang = state.get("lang") or "en"
+    answer = state.get("answer") or ""
+    if lang == "en" or not answer.strip():
+        return {}
+    with obs.timed("translate_out"):
+        translated = complete(
+            [{"role": "system", "content": TRANSLATE_ANSWER_PROMPT.format(language=LANGUAGE_NAMES[lang])},
+             {"role": "user", "content": answer}]).strip()
+    return {"answer": translated or answer, "answer_en": answer}
 
 
 def small_talk(state: RAGState) -> RAGState:
@@ -510,8 +566,8 @@ def check_cache(state: RAGState) -> RAGState:
     return {**hit, "documents": [], "cached": True}
 
 
-def route_after_cache(state: RAGState) -> Literal["retrieve", "__end__"]:
-    return END if state.get("cached") else "retrieve"
+def route_after_cache(state: RAGState) -> Literal["retrieve", "localize"]:
+    return "localize" if state.get("cached") else "retrieve"
 
 
 def route_after_retrieve(state: RAGState) -> Literal["grade", "generate", "refuse"]:
@@ -613,7 +669,8 @@ def generate(state: RAGState) -> RAGState:
     ]
     sink = _token_sink.get()
     with obs.timed("generate"):
-        if sink is not None and get_settings().stream_answer:
+        # The streamed draft is English; a Hindi reader would see it replaced, so they get the steps only.
+        if sink is not None and get_settings().stream_answer and (state.get("lang") or "en") == "en":
             answer = complete_stream(messages, sink)
         else:
             answer = complete(messages)
@@ -625,11 +682,11 @@ def generate(state: RAGState) -> RAGState:
     return {"answer": answer, "outcome": "answered_web" if state.get("web_searched") else "answered"}
 
 
-def route_after_generate(state: RAGState) -> Literal["check_grounding", "refuse", "__end__"]:
+def route_after_generate(state: RAGState) -> Literal["check_grounding", "refuse", "localize"]:
     if state.get("outcome") == "not_found":
         return "refuse"
     settings = get_settings()
-    return "check_grounding" if settings.self_correction and settings.grounding_check else END
+    return "check_grounding" if settings.self_correction and settings.grounding_check else "localize"
 
 
 def check_grounding(state: RAGState) -> RAGState:
@@ -657,9 +714,9 @@ def check_grounding(state: RAGState) -> RAGState:
     return {"unsupported": unsupported, "decision": "unverified"}
 
 
-def route_after_grounding(state: RAGState) -> Literal["generate", "refuse", "__end__"]:
+def route_after_grounding(state: RAGState) -> Literal["generate", "refuse", "localize"]:
     if not state.get("unsupported"):
-        return END
+        return "localize"
     return "refuse" if state.get("decision") == "unverified" else "generate"
 
 
@@ -677,13 +734,15 @@ def refuse(state: RAGState) -> RAGState:
 @lru_cache
 def get_graph():
     graph = StateGraph(RAGState)
-    for name, node in [("small_talk", small_talk), ("contextualize", contextualize), ("check_cache", check_cache), ("retrieve", retrieve), ("grade", grade),
+    for name, node in [("small_talk", small_talk), ("translate", translate), ("localize", localize),
+                       ("contextualize", contextualize), ("check_cache", check_cache), ("retrieve", retrieve), ("grade", grade),
                        ("rewrite_query", rewrite_query), ("generate", generate),
                        ("check_grounding", check_grounding), ("web_search", search_web), ("refuse", refuse)]:
         graph.add_node(name, node)
 
     graph.add_conditional_edges(START, route_start)
     graph.add_edge("small_talk", END)
+    graph.add_edge("translate", "contextualize")
     graph.add_edge("contextualize", "check_cache")
     graph.add_conditional_edges("check_cache", route_after_cache)
     graph.add_conditional_edges("retrieve", route_after_retrieve)
@@ -692,5 +751,6 @@ def get_graph():
     graph.add_conditional_edges("web_search", route_after_web_search)
     graph.add_conditional_edges("generate", route_after_generate)
     graph.add_conditional_edges("check_grounding", route_after_grounding)
-    graph.add_edge("refuse", END)
+    graph.add_edge("refuse", "localize")
+    graph.add_edge("localize", END)
     return graph.compile()
