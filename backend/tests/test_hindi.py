@@ -172,3 +172,12 @@ def test_voice_requests_are_tagged_and_carry_the_spoken_language(client, agent):
     assert res["answer"].startswith("[Hindi] ")
     bad = client.post("/api/chat", json={"question": "x", "language": "fr"})
     assert bad.status_code == 422
+
+
+@pytest.mark.parametrize("answer", [
+    "I'm not sure what you'd like to know. Could you please clarify your question?",
+    "Please rephrase your question.",
+    "I couldn't find that in the pages.",
+])
+def test_clarifying_replies_after_a_web_search_are_refusals_not_labelled_answers(answer):
+    assert graph._NOT_FOUND.search(answer)

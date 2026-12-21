@@ -349,7 +349,9 @@ BANK_NOTE_MISSING = (
 
 _NOT_FOUND = re.compile(
     r"\b(?:couldn'?t|could not|can'?t|cannot|unable to) (?:find|locate)\b|\bnot (?:mentioned|covered|"
-    r"included|available) in the (?:documents|pages|sources)", re.IGNORECASE)
+    r"included|available) in the (?:documents|pages|sources)|\bnot sure what (?:you|your)\b|"
+    r"\b(?:could|can|would) you (?:please )?(?:clarify|rephrase|repeat)\b|\bplease (?:clarify|rephrase)\b",
+    re.IGNORECASE)
 
 WEB_LABEL = (
     "🌐 *Found on official websites, not in the documents I have. "

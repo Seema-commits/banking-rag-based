@@ -144,6 +144,13 @@ class Settings(BaseSettings):
     whisper_model: str = "whisper-large-v3-turbo"
     voice_max_audio_kb: int = 2048  # about 30 seconds of speech is far below this
     voice_requests_per_minute_per_ip: int = 6
+    # Words Whisper is told to expect, so "SBI" isn't heard as "SBA" and "KYC" as "case". Only names and terms.
+    whisper_prompt: str = (
+        "Indian banking: SBI, State Bank of India, HDFC Bank, ICICI Bank, Axis Bank, Punjab National Bank, "
+        "Bank of Baroda, Kotak, RBI, KYC, Aadhaar, PAN, FD, RD, UPI, NEFT, RTGS, IMPS, savings account, "
+        "net banking, cheque, EMI, interest rate."
+    )
+    spoken_summary_max_words: int = 45
 
     # MCP server at /mcp, so AI agents (Claude Desktop, Claude Code, ...) can use the knowledge base
     # (docs/mcp.md). Off unless a token is set; clients send it as "Authorization: Bearer <token>".

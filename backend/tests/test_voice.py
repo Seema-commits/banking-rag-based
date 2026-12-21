@@ -127,3 +127,49 @@ def test_the_words_are_never_logged(http, whisper, caplog):
     record = next(r for r in caplog.records if getattr(r, "fields", {}).get("event") == "voice_transcribed")
     assert set(record.fields) == {"event", "audio_kb", "language", "chars", "duration_ms"}
     assert "re-KYC" not in caplog.text
+
+
+def test_whisper_is_told_the_bank_names_to_expect(http, whisper):
+    post(http)
+    assert "SBI" in whisper.calls[0]["prompt"] and "KYC" in whisper.calls[0]["prompt"]
+
+
+LONG_ANSWER = "Video KYC needs your Aadhaar, PAN and a live selfie. " * 8
+
+
+def summary(http, text):
+    return http.post("/api/voice/summary", json={"text": text})
+
+
+def test_short_answers_are_read_as_they_are_without_an_ai_call(http, whisper, monkeypatch):
+    monkeypatch.setattr(voice, "complete", lambda *a, **k: pytest.fail("no AI call for a short answer"))
+    r = summary(http, "Keep your PAN ready.")
+    assert r.status_code == 200 and r.json() == {"text": "Keep your PAN ready.", "shortened": False}
+
+
+def test_long_answers_get_a_short_spoken_version(http, whisper, monkeypatch):
+    seen = {}
+
+    def fake(messages, json_mode=False, fast=False):
+        seen["fast"], seen["prompt"], seen["user"] = fast, messages[0]["content"], messages[1]["content"]
+        return "You need Aadhaar, PAN and a selfie."
+
+    monkeypatch.setattr(voice, "complete", fake)
+    r = summary(http, LONG_ANSWER)
+    assert r.json() == {"text": "You need Aadhaar, PAN and a selfie.", "shortened": True}
+    assert seen["fast"] and "45 words" in seen["prompt"] and "<answer>" in seen["user"]
+
+
+def test_summary_falls_back_to_the_full_answer_if_the_ai_fails(http, whisper, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(voice, "complete", boom)
+    r = summary(http, LONG_ANSWER)
+    assert r.status_code == 200 and r.json()["shortened"] is False and r.json()["text"] == LONG_ANSWER.strip()
+
+
+def test_summary_is_rate_limited_like_transcription(http, whisper, monkeypatch):
+    monkeypatch.setattr(get_settings(), "voice_requests_per_minute_per_ip", 1)
+    assert summary(http, "Hello.").status_code == 200
+    assert summary(http, "Hello.").status_code == 429

@@ -75,3 +75,20 @@ def test_available_only_with_key(monkeypatch, settings):
     monkeypatch.setattr(settings, "tavily_api_key", "tvly-test")
     monkeypatch.setattr(settings, "web_search_enabled", False)
     assert not websearch.web_search_available()
+
+
+def test_html_is_removed_from_web_titles_and_snippets(monkeypatch):
+    from app.rag import websearch
+
+    class Resp:
+        def raise_for_status(self): pass
+        def json(self):
+            return {"results": [{"url": "https://rbi.org.in/x", "title": "<u>CREDIT DELIVERY AND</u> FINANCIAL &amp; INCLUSION",
+                                 "content": "Banks <b>must</b> offer\n basic accounts."}]}
+
+    s = websearch.get_settings()
+    monkeypatch.setattr(s, "tavily_api_key", "k")
+    monkeypatch.setattr(s, "web_search_domains", ["rbi.org.in"])
+    monkeypatch.setattr(websearch.httpx, "post", lambda *a, **k: Resp())
+    [r] = websearch.web_search("q")
+    assert r.title == "CREDIT DELIVERY AND FINANCIAL & INCLUSION" and r.content == "Banks must offer basic accounts."
