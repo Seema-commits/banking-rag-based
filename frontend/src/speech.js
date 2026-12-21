@@ -37,11 +37,39 @@ function voicesReady() {
   });
 }
 
-function pickVoice(voices, lang) {
+// Browsers don't say whether a voice is female, so these are the well-known female voices by name.
+const FEMALE = /(?<![a-z])(female|woman|swara|neerja|heera|kalpana|lekha|veena|samantha|karen|moira|tessa|zira|aditi|raveena|priya|google (?:हिन्दी|hindi)|google us english)/i;
+const MALE = /(?<!fe)male|(?<![a-z])(ravi|hemant|madhur|prabhat|rishi|james|daniel|david|mark|alex|fred|rocko)(?![a-z])/i;
+
+function pickVoice(voices, lang, preferredName) {
   const base = lang.slice(0, 2);
   const matching = voices.filter((v) => v.lang.toLowerCase().startsWith(base));
-  return matching.find((v) => v.lang.toLowerCase().replace("_", "-") === lang.toLowerCase()) || matching[0] || null;
+  const chosen = preferredName && matching.find((v) => v.name === preferredName);
+  if (chosen) return chosen;
+  const exact = (v) => v.lang.toLowerCase().replace("_", "-") === lang.toLowerCase();
+  const ranked = [
+    ...matching.filter((v) => FEMALE.test(v.name) && exact(v)),
+    ...matching.filter((v) => FEMALE.test(v.name)),
+    ...matching.filter((v) => !MALE.test(v.name) && exact(v)),
+    ...matching.filter((v) => !MALE.test(v.name)),
+    ...matching,
+  ];
+  return ranked[0] || null;
 }
+
+// The English and Hindi voices this device has, for the voice picker.
+export async function availableVoices() {
+  if (!speechSupported()) return [];
+  const voices = await voicesReady();
+  return voices
+    .filter((v) => /^(en|hi)/i.test(v.lang))
+    .map((v) => ({ name: v.name, lang: v.lang, female: FEMALE.test(v.name) }))
+    .sort((a, b) => Number(b.female) - Number(a.female) || a.name.localeCompare(b.name));
+}
+
+// Saying or typing just "stop" should quiet the assistant, not be asked as a question.
+const STOP_WORDS = /^\s*(?:please\s+)?(?:stop|stop it|stop talking|quiet|enough|shut up|ruko|ruk jao|ruk jaiye|chup|chup raho|bas|रुको|रुक जाओ|रुकिए|चुप|चुप रहो|बस|बंद करो)\s*[.!?।]*\s*$/i;
+export const isStopCommand = (text) => STOP_WORDS.test(text || "");
 
 export function stopSpeaking() {
   if (speechSupported()) window.speechSynthesis.cancel();
@@ -49,10 +77,10 @@ export function stopSpeaking() {
 
 // Speaks text. Resolves to "spoken", "no-voice" (this device has no voice for the language, so nothing
 // is read in a wrong accent) or "stopped".
-export async function speak(text, { onStart, onEnd } = {}) {
+export async function speak(text, { onStart, onEnd, voiceName } = {}) {
   if (!speechSupported() || !text) return "no-voice";
   const lang = speechLanguage(text);
-  const voice = pickVoice(await voicesReady(), lang);
+  const voice = pickVoice(await voicesReady(), lang, voiceName);
   if (!voice && lang === "hi-IN") return "no-voice";
   stopSpeaking();
   return new Promise((resolve) => {

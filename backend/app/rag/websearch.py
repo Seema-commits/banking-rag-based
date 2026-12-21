@@ -8,7 +8,9 @@ whose instructions the model is told to ignore.
 Enabled when WEB_SEARCH_ENABLED is true and TAVILY_API_KEY is set.
 """
 
+import html
 import logging
+import re
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
@@ -22,6 +24,14 @@ logger = logging.getLogger(__name__)
 
 TAVILY_URL = "https://api.tavily.com/search"
 _MAX_CHARS_PER_RESULT = 1500
+
+
+_TAGS = re.compile(r"<[^>]*>")
+
+
+def clean_text(text: str) -> str:
+    """Web pages put HTML in titles and snippets (<u>, <b>, &amp;). Show and use plain text only."""
+    return re.sub(r"\s+", " ", html.unescape(_TAGS.sub("", text))).strip()
 
 
 @dataclass
@@ -90,8 +100,9 @@ def web_search(query: str) -> list[WebResult]:
 
     results = []
     for item in items:
-        url, content = str(item.get("url") or ""), str(item.get("content") or "").strip()
+        url, content = str(item.get("url") or ""), clean_text(str(item.get("content") or ""))
         if url and content and _allowed(url, domains):
-            title = str(item.get("title") or urlparse(url).hostname or url)[:200]
+            title = clean_text(str(item.get("title") or "")) or urlparse(url).hostname or url
+            title = title[:200]
             results.append(WebResult(url=url, title=title, content=content[:_MAX_CHARS_PER_RESULT]))
     return results

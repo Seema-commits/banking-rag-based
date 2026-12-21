@@ -2,12 +2,30 @@ import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api } from "../api.js";
-import { plainText, speak, speechSupported, stopSpeaking } from "../speech.js";
+import { availableVoices, isStopCommand, plainText, speak, speechSupported, stopSpeaking } from "../speech.js";
 import { recordingSupported, useRecorder } from "../useRecorder.js";
 
 const newId = () => globalThis.crypto?.randomUUID?.() ?? String(Date.now() + Math.random());
 const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 const READ_ALOUD_KEY = "ibg.readAloud";
+const SHORT_KEY = "ibg.shortNarration";
+const VOICE_KEY = "ibg.voiceName";
+
+function stored(key, fallback) {
+  try {
+    return localStorage.getItem(key) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+function remember(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* the choice just isn't remembered */
+  }
+}
+const plainTitle = (t) => t.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
 
 // Raw HTML is never rendered (safer), so turn stray <br> tags from the LLM into plain separators.
 const cleanAnswer = (text) => text.replace(/<br\s*\/?>/gi, " ");
@@ -128,6 +146,10 @@ export default function Chat() {
       return true;
     }
   });
+  const [shortNarration, setShortNarration] = useState(() => stored(SHORT_KEY, "on") !== "off");
+  const [voiceName, setVoiceName] = useState(() => stored(VOICE_KEY, ""));
+  const [voices, setVoices] = useState([]);
+  const narration = useRef(0); // bumped on every start and stop, so a slow summary can't start late
   const recorder = useRecorder({
     maxSeconds: 30,
     onDone: handleRecording,
@@ -144,10 +166,12 @@ export default function Chat() {
   }
 
   useEffect(() => () => stopSpeaking(), []);
+  useEffect(() => {
+    availableVoices().then(setVoices);
+  }, []);
 
   function startVoice() {
-    stopSpeaking();
-    setSpeakingId(null);
+    stopNarration();
     setVoiceStatus(null);
     recorder.start();
   }
@@ -168,13 +192,24 @@ export default function Chat() {
   }
 
   async function listenTo(id, markdown) {
+    narration.current += 1;
+    const mine = narration.current;
     if (speakingId === id) {
       stopSpeaking();
       setSpeakingId(null);
       return;
     }
     setSpeakingId(id);
-    const result = await speak(plainText(markdown));
+    let text = plainText(markdown);
+    if (shortNarration) {
+      try {
+        text = (await api.spokenSummary(text)).text; // a 2-3 sentence version; the full answer stays on screen
+      } catch {
+        /* the full answer is read instead */
+      }
+      if (narration.current !== mine) return; // stopped or replaced while the summary was being written
+    }
+    const result = await speak(text, { voiceName });
     setSpeakingId((current) => (current === id ? null : current));
     if (result === "no-voice") {
       setVoiceStatus({
@@ -184,17 +219,29 @@ export default function Chat() {
     }
   }
 
+  function stopNarration() {
+    narration.current += 1;
+    stopSpeaking();
+    setSpeakingId(null);
+  }
+
   function toggleReadAloud(on) {
     setReadAloud(on);
     if (!on) {
       stopSpeaking();
       setSpeakingId(null);
     }
-    try {
-      localStorage.setItem(READ_ALOUD_KEY, on ? "on" : "off");
-    } catch {
-      /* the choice just isn't remembered */
-    }
+    remember(READ_ALOUD_KEY, on ? "on" : "off");
+  }
+
+  function toggleShort(on) {
+    setShortNarration(on);
+    remember(SHORT_KEY, on ? "on" : "off");
+  }
+
+  function chooseVoice(name) {
+    setVoiceName(name);
+    remember(VOICE_KEY, name);
   }
 
   async function rate(message, rating) {
@@ -223,8 +270,13 @@ export default function Chat() {
   async function ask(text, opts = {}) {
     const question = text.trim();
     if (!question || loading) return;
-    stopSpeaking();
-    setSpeakingId(null);
+    stopNarration();
+    if (isStopCommand(question)) {
+      // "stop" quiets the assistant; it isn't a banking question
+      setInput("");
+      setVoiceStatus({ type: "info", text: "Stopped." });
+      return;
+    }
     const msgId = newId();
 
     setMessages((prev) => [...prev, { role: "user", content: question }]);
@@ -315,7 +367,7 @@ export default function Chat() {
                   {m.sources.map((s, j) =>
                     s.url ? (
                       <a key={s.url} className="source" href={s.url} target="_blank" rel="noopener noreferrer" title={s.url}>
-                        [{j + 1}] 🌐 {s.filename.length > 45 ? `${s.filename.slice(0, 45)}…` : s.filename}
+                        [{j + 1}] 🌐 {plainTitle(s.filename).length > 45 ? `${plainTitle(s.filename).slice(0, 45)}…` : plainTitle(s.filename)}
                       </a>
                     ) : (
                       <SourceChip key={`${s.doc_id}-${s.page}`} source={s} n={j + 1} />
@@ -395,6 +447,23 @@ export default function Chat() {
                   <option value="hi">हिन्दी</option>
                 </select>
               </label>
+              {canSpeak && (
+                <label>
+                  <input id="short-narration" type="checkbox" checked={shortNarration} onChange={(e) => toggleShort(e.target.checked)} /> Short
+                  spoken summary
+                </label>
+              )}
+              {canSpeak && voices.length > 0 && (
+                <label>
+                  Voice{" "}
+                  <select id="voice-name" value={voiceName} onChange={(e) => chooseVoice(e.target.value)}>
+                    <option value="">Auto (female)</option>
+                    {voices.map((v) => (
+                      <option key={v.name} value={v.name}>{v.name} ({v.lang})</option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {canSpeak && (
                 <label>
                   <input id="read-aloud" type="checkbox" checked={readAloud} onChange={(e) => toggleReadAloud(e.target.checked)} /> Read

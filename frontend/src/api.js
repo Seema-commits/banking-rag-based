@@ -88,6 +88,14 @@ export const api = {
     return request("/api/voice/transcribe", { method: "POST", body: form });
   },
 
+  // A short version of an answer to read aloud: { text, shortened }.
+  spokenSummary: (text) =>
+    request("/api/voice/summary", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    }),
+
   feedback: (messageId, rating, comment) =>
     request("/api/feedback", {
       method: "POST",

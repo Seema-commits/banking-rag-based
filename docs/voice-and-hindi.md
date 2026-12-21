@@ -92,3 +92,11 @@ LLM calls (translate in, translate out), a few hundred tokens each.
 - By hand, on the live site: tap the microphone and ask *"How often do I need to do re-KYC?"*, then choose
   हिन्दी and ask *"मुझे re-KYC कितनी बार करना पड़ता है?"*. Check the answer's language, the 🔊 button,
   and Monitoring's **via voice** count.
+
+## Short spoken summary and voice choice
+
+- **Short narration.** The 🔊 button and "read answers aloud" speak a 2-3 sentence summary (about 45 words) of long answers; the full answer and its sources stay on screen. `POST /api/voice/summary` writes it with the small check model, in the answer's own language, using only facts from the answer. Answers under about 280 characters are read as they are (no extra AI call), and if the summary fails the full answer is read. Untick "Short spoken summary" to hear everything. Setting: `SPOKEN_SUMMARY_MAX_WORDS`.
+- **Voice.** Browsers don't say which voices are female, so "Auto (female)" prefers well-known female voices by name (for example Neerja, Swara, Heera, Lekha, Veena, Google हिन्दी) and falls back to any voice for the language. The Voice list lets a person pick another one; the choice is remembered in their browser. Voices come from the device, so they differ between phones and laptops.
+- **"stop"** (or "ruko", "रुको", "बस") typed or spoken quiets the assistant and isn't asked as a question.
+- **Better listening.** Whisper is given a list of bank names and banking terms (`WHISPER_PROMPT`) so "SBI" and "KYC" are spelt right. Setting Spoken language to English or हिन्दी still helps with mixed Hindi-English speech.
+- **Web answers.** Titles and snippets from web search have their HTML removed, and a reply that only asks you to clarify is no longer shown as "found on official websites".
